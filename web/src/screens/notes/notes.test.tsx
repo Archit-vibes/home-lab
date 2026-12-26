@@ -29,6 +29,12 @@ describe("NotesView", () => {
     expect(page).toContain("&lt;script&gt;x&lt;/script&gt;");
   });
 
+  it("shows a message beside the list it already has", () => {
+    const page = renderToStaticMarkup(<NotesView state={{ notes: [note(1, "kept")], error: "Jarvis is busy." }} />);
+    expect(page).toContain('<p role="alert">Jarvis is busy.</p>');
+    expect(page).toContain("kept");
+  });
+
   it("covers loading, empty and failure", () => {
     expect(renderToStaticMarkup(<NotesView state={null} />)).toContain("Loading");
     expect(renderToStaticMarkup(<NotesView state={{ notes: [] }} />)).toContain("No notes yet.");
