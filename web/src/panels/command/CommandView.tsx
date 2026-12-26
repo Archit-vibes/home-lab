@@ -21,14 +21,17 @@ export function CommandView({ state, onDraft, onSubmit, onAnswer }: CommandViewP
   return (
     <div className="command">
       <p role="status">{state.notice ?? CONNECTION[state.connection]}</p>
-      <ol aria-label="Replies" aria-live="polite">
-        {state.entries.map((entry) => (
-          <li key={entry.id}>
-            {entry.command && <p className="said">{entry.command}</p>}
-            <p>{entry.reply ?? "..."}</p>
-          </li>
-        ))}
-      </ol>
+      {/* Scrolls by itself, from the bottom, so the box and the buttons below stay on the screen. */}
+      <div className="replies">
+        <ol aria-label="Replies" aria-live="polite">
+          {state.entries.map((entry) => (
+            <li key={entry.id}>
+              {entry.command && <p className="said">{entry.command}</p>}
+              <p>{entry.reply ?? "..."}</p>
+            </li>
+          ))}
+        </ol>
+      </div>
       {state.confirm && (
         <div role="group" aria-label="Confirm">
           <button type="button" disabled={offline} onClick={() => { onAnswer("yes"); }}>

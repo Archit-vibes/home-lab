@@ -50,6 +50,14 @@ li p {
   overflow-wrap: anywhere;
 }
 
+/* A reversed column starts scrolled to its end and stays there as replies arrive. The 20rem is what is around it. */
+.replies {
+  display: flex;
+  flex-direction: column-reverse;
+  overflow-y: auto;
+  max-height: max(8rem, 100dvh - 20rem);
+}
+
 ol,
 ul {
   padding-left: 1.25rem;
