@@ -74,3 +74,8 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 
 | Model | Licence | Source | Checked on |
 | --- | --- | --- | --- |
+| faster-whisper `base` (Systran conversion of OpenAI Whisper base) | MIT | https://huggingface.co/Systran/faster-whisper-base | 2026-12-26 |
+| Resemblyzer `pretrained.pt` | Apache-2.0 (repo); no separate statement for the weights | https://github.com/resemble-ai/Resemblyzer | 2026-12-26 |
+| Piper `en_US-amy-medium` | Not confirmed (card says "See URL"); personal use, not redistributed | https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/amy/medium | 2026-12-26 |
+| Kokoro-82M v1.0 ONNX and voices | Apache-2.0 | https://huggingface.co/hexgrad/Kokoro-82M | 2026-12-26 |
+| InsightFace models (not used yet; D-035 to be revisited) | Non-commercial research only | https://github.com/deepinsight/insightface | 2026-12-26 |

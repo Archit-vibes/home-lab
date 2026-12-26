@@ -2,12 +2,13 @@
 
 ## Build
 
-- Task: test the reporting chain (orchestrator, one build-agent, merge). No product code.
-- Result: chain worked. Details in [chain-test.md](chain-test.md).
-- Checked: worker commit `9a68548` (one file, author and committer correct), `--no-ff` merge, worktree and branch removed, timing script start and stop.
-- Unexpected: the text of `CLAUDE.md` was not in the context of the worker (its own statement) or of the build orchestrator at start. The orchestrator read the file; the worker did not.
-- Not tested: there is no test suite yet, so no tests ran after the merge. Nothing was pushed.
-- Left alone: untracked `h.text` in the main checkout, not created by this wave's agents.
+- Chain test: worked ([chain-test.md](chain-test.md)); workers must read `CLAUDE.md` themselves.
+- Done and merged, not pushed: [contracts](../../contracts.md), a runnable skeleton with the secrets check, and
+  [research](../../research/wave-0.md). Details in [build-orchestrator.md](build-orchestrator.md).
+- Checked on merged `main`: 104 pytest and 6 web tests, 0 failed; lint, types, web build; Docker image built,
+  health and page 200; secrets check passed on all history.
+- Open: D-035 (InsightFace licence; recommend YuNet + SFace), G-25 (Google Personal mode), R-125 (WiZ firmware risk).
+- Not tested: models, Google, Home Assistant, real devices. Left alone: untracked `h.text`.
 
 ## Quality
 

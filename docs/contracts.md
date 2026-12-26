@@ -11,6 +11,7 @@ R-004 R-005 R-006 R-007 R-010 R-107 R-193
 
 ```text
 core/            Python package: app.py main.py config.py context.py pipeline.py ws.py text.py
+  models.py audio.py
   db/ skills/ matcher/ personalities/        wave 1 "core" agent
   auth/          session check, PIN, face, voice profiles
   voice/         clips, speech to text, voice check run, synthesis, audio cache
@@ -22,15 +23,17 @@ web/             React + Vite (section 12)
 config/jarvis.yaml   the one config file
 tests/<area>/    tests for core areas; tests/fakes/ holds every fake
 scripts/         checks, timing, deploy
-Dockerfile compose.yaml compose.test.yaml .env.example pyproject.toml requirements.lock
+Dockerfile compose.yaml compose.test.yaml .env.example pyproject.toml
+requirements.lock requirements-dev.lock requirements-speech.lock
 ```
 
 `core/` never imports `skills` or `integrations` and never names a feature. Skills may import `core.context`,
-`core.skills.api`, `core.text` and `integrations`, never another skill.
+`core.skills.api`, `core.text`, `core.dashboard.stats` and `integrations`, never another skill. Wave 1 also builds
+`skills/notes` and `skills/clock`, and adds `skills/`, `personalities/`, `integrations/` to the Dockerfile.
 
 | Wave 2 agent | Owns (nothing else) |
 | --- | --- |
-| dashboard (phase 2) | `core/dashboard/`, `tests/dashboard/`, `web/src/screens/{editor,history}/`, `web/src/panels/{stats,history}/`, `web/public/` |
+| dashboard (phase 2) | `core/dashboard/`, `tests/dashboard/`, `skills/server/`, `web/src/screens/{editor,history}/`, `web/src/panels/{stats,history}/`, `web/public/` |
 | voice (phase 3) | `core/voice/`, `tests/voice/`, `web/src/audio/`, `web/src/panels/mic/` |
 | unlock (phase 4) | `core/auth/`, `tests/auth/`, `web/src/screens/{unlock,setup}/` |
 | google (phase 5) | `integrations/google/`, `skills/calendar/`, `skills/mail/`, `tests/google/` |
@@ -38,7 +41,8 @@ Dockerfile compose.yaml compose.test.yaml .env.example pyproject.toml requiremen
 
 Wave 1 creates `core/auth`, `core/voice` and `core/dashboard` with the stubs and empty routers named below, so wave 2
 never edits a shared file. Shared files (the rest of `core/`, `config/`, root files, `web/src` outside the folders above)
-and new dependencies are changed by request to the build orchestrator.
+and new dependencies are changed by request to the build orchestrator. Before wave 2 starts the orchestrator has
+`core/audio.py` written and `av` and `psutil` added to the runtime dependencies.
 
 ## 2. Settings, config file, `.env`
 R-014 R-027 R-074 R-085 R-087 R-128 R-132 R-153 R-162 R-200
@@ -51,6 +55,8 @@ class Settings:
     data_dir: Path          # JARVIS_DATA_DIR, /data in the image
     skills_dir: Path; personalities_dir: Path; web_dir: Path
     site_origins: tuple[str, ...]
+    version: str            # JARVIS_VERSION, else "dev"
+    env: Mapping[str, str]  # read through secret()
     def secret(self, name: str) -> str | None
 ```
 
@@ -209,6 +215,30 @@ written only for the keys `skill action folder personality status code error_typ
 Nothing else in the app logs through `print` or `logging` directly; third-party loggers are set to WARNING and the uvicorn
 access log is off.
 
+**Registries**, built at start by wave 1 and handed to routes on `app.state`:
+
+```python
+# core/personalities
+@dataclass(frozen=True)
+class Personality:
+    id: str; name: str; also_heard_as: tuple[str, ...]; theme: str; voice_engine: Literal["piper","kokoro"]
+    voice: str; pitch: float; greetings: tuple[str, ...]; filler: tuple[str, ...]
+    replies: Mapping[str, tuple[str, ...]]          # `file:` entries already read
+class Personalities:
+    def all(self) -> list[Personality]; def get(self, id: str) -> Personality | None
+    async def active(self) -> Personality; async def set_active(self, id: str) -> None
+# core/skills
+@dataclass(frozen=True)
+class ActionInfo: skill: str; action: str; params: tuple[str, ...]; private: bool; available: bool; reason: str | None
+class Skills:
+    def actions(self) -> list[ActionInfo]
+    async def fixed_lines(self) -> list[str]
+# core/dashboard/stats (dashboard agent)
+def read(data_dir: Path) -> Stats                  # cpu_percent, memory and disk as used_bytes, total_bytes
+```
+
+`app.state` holds `settings`, `db`, `clock`, `models`, `personalities`, `skills`, `matcher`, `pipeline`.
+
 ## 6. Names, matching and confirmation
 R-014 R-015 R-016 R-017 R-018 R-021 R-039 R-043 R-044 R-045 R-046 R-047 R-051 R-052 R-056 R-057 R-058 R-059 R-060 R-061 R-062 R-185 R-186 R-187 R-188 R-189 R-190 R-199
 
@@ -233,6 +263,8 @@ class Suggestion: phrase: str; score: float
 class BadArgs:    skill: str; action: str; phrase: str; message: str    # unclear or past day or time
 def match(text: str, now: datetime) -> Match | Suggestion | BadArgs | None
 def similar(phrase: str) -> str | None        # an existing phrase at or above match.cutoff, for the editor warning
+def validate(phrase: str, params: Sequence[str]) -> str | None   # why the phrase is refused, or None
+async def reload() -> None                    # call after writing `commands`
 ```
 
 The score (0-100, `rapidfuzz.fuzz.ratio`) compares a phrase's fixed words with the input words in the same places;
@@ -252,6 +284,12 @@ async def run_text(text: str, *, source: Literal["typed","voice"], session: Sess
                    clip_seconds: float | None = None) -> CommandResult
 async def answer(confirm_id: str, yes: bool, *, session: Session) -> CommandResult    # the Yes and No buttons
 async def record_rejected(session: Session) -> CommandResult    # history: heard_text NULL, result "rejected" (D-007)
+
+@dataclass(frozen=True)
+class CommandResult:                 # JSON in section 7; `fixed` is not sent
+    status: str; reply: str; personality: str; action: str | None = None; heard: str | None = None
+    suggestion: str | None = None; confirm: PendingConfirm | None = None   # id, expires_at
+    fixed: bool = False              # audio may be cached; always False for a private action
 ```
 
 A command runs in its own task, so a dropped connection neither cancels nor repeats it.
@@ -279,8 +317,11 @@ Error body: `{"error": {"code": "locked", "message": "Unlock first."}}`. Codes: 
 ```python
 # core/auth (wave 1 stub: authenticate always returns a local session with no expiry, safe only on 127.0.0.1)
 class Session: id: str; expires_at: datetime | None
-async def authenticate(token: str | None) -> Session | None
+async def authenticate(token: str | None) -> Session | None    # never extends the session
 async def touch(session: Session) -> None      # restarts the idle time
+async def verify_speaker(audio: Audio) -> bool # wave 1 stub and no voice profile: False
+router: APIRouter                              # the /api/auth and /api/enroll routes
+def load_models(settings) -> tuple[SpeakerModel, FaceModel]    # wave 1 stub returns (None, None)
 ```
 
 Cookie `jarvis_session`: HttpOnly, SameSite=Strict, Path=/, Secure when the request's origin is https. The middleware calls
@@ -355,18 +396,24 @@ audio is binary. `id` is chosen by the client (at most 64 characters) and echoed
 | `{"type":"pong"}` | |
 
 The page derives its states: listening while recording, thinking from `clip.end` to `result`, speaking while audio plays.
-The server checks the session again when a message arrives and before each send.
+The server checks the session again when a message arrives and before each send, and at `expires_at` asks
+`authenticate` again (the time may have moved on).
 
 ```python
 # core/voice (wave 1 stub: clip messages answer error "bad_request", speak does nothing)
+router: APIRouter
+def load_models(settings) -> tuple[SpeechToText, Mapping[str, Synthesiser]]   # wave 1 stub returns (None, {})
+def create_gateway(state) -> VoiceGateway     # state is app.state
+class ClipError(Exception): code: str         # "bad_request" | "too_large"
 class VoiceGateway:
     async def clip(self, data: bytes, mime: str, session: Session) -> CommandResult
     async def speak(self, result: CommandResult, send: SendAudio) -> None
 SendAudio = Callable[[int, bool, bytes], Awaitable[None]]     # seq, filler, wav
 ```
 
-`core/ws.py` owns framing and limits. `clip` decodes in memory to 16 kHz mono, rejects over `clip_seconds`, runs the voice
-check and speech to text at the same time, and calls the pipeline only after the check passed. A check that fails, errors
+`core/ws.py` owns framing and limits. `core/audio.py` has `decode(data: bytes, mime: str) -> Audio` (in memory, 16 kHz
+mono), used by voice and enrolment. `clip` decodes, rejects over `clip_seconds`, runs `core.auth.verify_speaker`
+and speech to text at the same time, and calls the pipeline only after the check passed. A check that fails, errors
 or passes `timeout_s` runs nothing ("Sorry, I only listen to Archit."); with no voice profile spoken commands run nothing.
 An empty or silent clip asks for a repeat. No transcript of a rejected clip is kept or sent.
 
@@ -374,7 +421,7 @@ An empty or silent clip asks for a repeat. No transcript of a rejected clip is k
 R-059 R-077 R-078 R-087 R-088 R-089 R-149 R-161 R-184 R-193
 
 ```python
-# core/voice/interfaces.py, core/auth/interfaces.py
+# core/models.py, with `async def run(kind: str, fn, *args)` for the per-model executors
 Audio = np.ndarray                      # float32 mono 16 kHz
 class SpeechToText(Protocol):
     def transcribe(self, audio: Audio, hints: list[str]) -> str            # hints: every installed name
@@ -390,12 +437,12 @@ class Synthesiser(Protocol):
 class Models: stt: SpeechToText; speaker: SpeakerModel; face: FaceModel; synth: Mapping[str, Synthesiser]  # "piper","kokoro"
 ```
 
-`create_app(settings, models=None, clock=None)`: `core/main.py` always builds the real models; only tests pass fakes, which
+`create_app(settings, models=None, clock=None)`: `core/main.py` always builds the real models with the two `load_models`; only tests pass fakes, which
 live in `tests/fakes/` and are not in the image. All methods block, so they are called only through one single-thread
 executor per model (speech to text and the voice check can overlap). Voice score is cosine against the mean of the stored
 voice embeddings; face score is the highest cosine against any stored face; pass at the config cutoff. Profiles whose
-`model` differs from `model_id` are ignored (enrol again). Model files live in `models_dir` (a volume), fetched by one
-command from pinned URLs and checked by SHA-256; after that, voice and unlock need no network. No audio or image is written
+`model` differs from `model_id` are ignored (enrol again). Model files live in `models_dir` (a volume), fetched by
+`python -m core.voice.fetch` and `python -m core.auth.fetch` from pinned URLs and checked by SHA-256; after that, voice and unlock need no network. No audio or image is written
 to disk at any point.
 
 ## 10. Personalities and audio cache
@@ -461,8 +508,9 @@ export default { id: "editor", title: "Commands", order: 20, component: Editor }
 // src/registry.ts collects them with import.meta.glob(..., { eager: true })
 ```
 
-Panels stack on the home screen; screens are reached from its menu. Errors come through the one client in `src/api/`,
-which shows the unlock screen on 401 or `locked`.
+Panels stack on the home screen; screens are reached from its menu. Wave 1 writes `src/api/client.ts` (fetch),
+`src/api/socket.ts` (the WebSocket, with audio frame callbacks) and `src/api/types.ts`; a feature keeps its own calls and
+types in `api.ts` inside its folder. On 401 or `locked` the client shows the screen with id `unlock`.
 
 ## 13. Process, resources, health, tests
 R-078 R-144 R-145 R-147 R-148 R-161 R-164 R-170 R-171 R-174 R-196 R-205

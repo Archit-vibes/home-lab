@@ -5,3 +5,7 @@ wave,task,agent,start,end,minutes
 0,requirements,accuracy,2026-12-26T20:01:04+05:30,2026-12-26T20:04:13+05:30,3.1
 0,requirements-fix,accuracy,2026-12-26T20:06:07+05:30,2026-12-26T20:07:43+05:30,1.6
 0,requirements,quality-orchestrator,2026-12-26T20:00:55+05:30,2026-12-26T20:08:29+05:30,7.6
+0,research,build-agent-research,2026-12-26T20:09:39+05:30,2026-12-26T20:16:02+05:30,6.4
+0,skeleton,build-agent-skeleton,2026-12-26T20:20:22+05:30,2026-12-26T20:37:13+05:30,16.9
+0,skeleton-fixes,build-agent-skeleton,2026-12-26T20:38:09+05:30,2026-12-26T20:38:51+05:30,0.7
+0,build-part,build-orchestrator,2026-12-26T20:09:13+05:30,2026-12-26T20:41:55+05:30,32.7
