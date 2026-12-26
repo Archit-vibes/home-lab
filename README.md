@@ -32,8 +32,8 @@ Docker Engine 28 or later is needed: older ones let LAN hosts reach ports publis
 `config/`, `skills/` and `personalities/` read-only, so a change there needs only `docker compose restart`.
 
 Keep `--loop asyncio:SelectorEventLoop` on Windows without Docker. Python's default loop there can leave a dropped
-connection half closed, and the server then hangs on stop ([python/cpython#160429](https://github.com/python/cpython/issues/160429);
-fixed for Python 3.14 and later, not for 3.13). If a server started without it hangs, press Ctrl+C again or end the
+connection half closed, and the server can then hang on stop (see [python/cpython#160429](https://github.com/python/cpython/issues/160429),
+fixed for Python 3.14, with no fix for 3.13). If a server started without it hangs, press Ctrl+C again or end the
 process. Linux and the Docker image are not affected.
 
 The limits on connections, bodies, sockets and recordings are under `limits` in `config/jarvis.yaml`. Compose gives
