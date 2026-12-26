@@ -1,0 +1,64 @@
+# Jarvis
+
+A voice-operated website for one person: fixed commands, no LLM, CPU only, in Docker. Design: `docs/design.md`.
+State: skeleton only (health check and an empty page).
+
+## Setup
+
+Needs Python 3.13, Node 22.13 or newer, and Docker with Compose.
+
+```sh
+python -m venv .venv
+. .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install --no-deps -r requirements-dev.lock
+npm ci --prefix web
+cp .env.example .env          # optional; every value may stay empty
+```
+
+The speech packages are installed only in the Docker image.
+
+## Run
+
+```sh
+npm run build --prefix web
+uvicorn core.main:build_app --factory                       # http://127.0.0.1:8000
+# or in Docker
+JARVIS_VERSION=$(git rev-parse --short HEAD) docker compose up -d --build
+```
+
+Settings are in `config/jarvis.yaml`; secrets go in `.env`, which is never committed. `npm run dev --prefix web`
+serves the page with live reload and passes `/api` to port 8000.
+
+## Check
+
+```sh
+python scripts/check.py            # ruff, mypy, pytest, web lint, types, tests and build, in parallel
+python scripts/check.py --docker   # then builds the image, starts it, asks for health and removes it
+```
+
+`--docker` needs port 8000 free. Run it on its own.
+
+## Before every push
+
+```sh
+python scripts/check_secrets.py          # commits and tags that are not on the remote yet
+python scripts/check_secrets.py --all    # all of history
+```
+
+Do not push if it reports anything. It names the commit, file, line and rule, never the value. A value that was
+committed stays in history after it is deleted, so rewrite the unpushed commit and change the secret.
+
+## Changing a dependency
+
+Edit `pyproject.toml`, then rebuild the lock files with [uv](https://docs.astral.sh/uv/):
+
+```sh
+uv pip compile pyproject.toml --universal --python-version 3.13 --no-header -o requirements.lock
+uv pip compile pyproject.toml --extra dev --universal --python-version 3.13 --no-header \
+  -c requirements.lock -o requirements-dev.lock
+uv pip compile pyproject.toml --extra speech --python-version 3.13 --python-platform x86_64-unknown-linux-gnu \
+  --no-header -c requirements.lock --extra-index-url https://download.pytorch.org/whl/cpu \
+  --index-strategy unsafe-best-match -o requirements-speech.lock
+```
+
+For the web, `npm install <name>@<version> --prefix web` writes exact versions and `package-lock.json`.
