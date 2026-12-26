@@ -81,6 +81,7 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | D-060 | 1 | D-059 clashes with R-062 for a personality named like a command word, such as "Note" | Always refuse it / let it win on a fresh start | Refused once the command is already stored; it wins only when both are new on an empty database | Follows both rules as far as possible, and the case is rare | build orchestrator | top orchestrator | Easy |
 | D-061 | 1 | What the other round 2 fixes do | Accept / change | Accept: a refused input cancels an open question; a client that reads nothing for 60 s is disconnected; the page says "busy" only when the server is full | Each errs on the side of not running anything | build orchestrator | top orchestrator | Easy: config or one rule |
 | D-062 | 2 | Start wave 2 before the round 2 fixes are retested by their finders | Wait / run both together | Together. Any reopened bug goes to the wave 2 build team first | Tests pass, no critical or high bug is open and the requirements pass, which is what ends a wave | top orchestrator | top orchestrator | Not needed |
+| D-063 | 2 | The integration tests have no session, so they fail once unlock is merged | Quality changes them later / build changes only the two harness files | Build changes `harness.py` and `serve.py` only, signing in through the real PIN route. No bypass in product code and no change to any test | Keeps the tests honest without holding up the merge | build orchestrator | top orchestrator | Easy |
 
 ## Still open
 
