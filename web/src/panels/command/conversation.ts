@@ -29,6 +29,10 @@ export function createConversation(socket: ConversationSocket) {
   const listeners = new Set<() => void>();
   // The place in `entries`, which is in the order sent, of the newest input that has had a say on the question.
   let newest = 0;
+  // Whether the question's expiry could be trusted when it arrived, so that it has a timer.
+  let timed = false;
+  // The question hidden by an input that has had no reply yet, and that input's place in `entries`.
+  let hidden: { confirm: PendingConfirm; timed: boolean; place: number } | null = null;
 
   const update = (change: Partial<ConversationState>) => {
     state = { ...state, ...change };
@@ -37,10 +41,12 @@ export function createConversation(socket: ConversationSocket) {
 
   const setConfirm = (confirm: PendingConfirm | null) => {
     clearTimeout(expiry);
+    timed = false;
     if (confirm) {
       // Only if it is in the future here: with a wrong phone clock the server still decides.
       const left = Date.parse(confirm.expires_at) - Date.now();
       if (left > 0) {
+        timed = true;
         expiry = setTimeout(() => {
           update({ confirm: null });
         }, left);
@@ -48,6 +54,28 @@ export function createConversation(socket: ConversationSocket) {
     }
     update({ confirm });
   };
+
+  /** Every input answers or cancels a pending question, so it is hidden as soon as one is sent. */
+  const hideConfirm = () => {
+    newest = state.entries.length;
+    if (state.confirm) hidden = { confirm: state.confirm, timed, place: newest };
+    setConfirm(null);
+  };
+
+  /** The reply to the input that hid the question, or to a later one, shows that the server has had it. */
+  const replied = (place: number) => {
+    if (hidden && place >= hidden.place) hidden = null;
+  };
+
+  /** With the connection lost the server may never have had the input, and may still hold the question. */
+  const showHidden = () => {
+    if (!hidden) return;
+    const { confirm, timed: expires } = hidden;
+    hidden = null;
+    if (!expires || Date.parse(confirm.expires_at) > Date.now()) setConfirm(confirm);
+  };
+
+  const placeOf = (id: string) => state.entries.findIndex((entry) => entry.id === id);
 
   const setReply = (id: string, command: string, reply: string) => {
     const known = state.entries.some((entry) => entry.id === id);
@@ -69,13 +97,17 @@ export function createConversation(socket: ConversationSocket) {
               ? state.entries
               : state.entries.map((entry) => (entry.reply === null ? { ...entry, reply: NO_REPLY } : entry)),
         });
+        // A locked session is over, and its question with it.
+        if (event.state === "locked") hidden = null;
+        else if (event.state !== "open") showHidden();
         break;
       case "result":
         setReply(event.id, event.result.heard ?? "", event.result.reply);
         // A rejected clip never reaches the pipeline, so a pending question stays.
         if (event.result.confirm || event.result.status !== "rejected") {
           // A late reply to an older input says nothing about the question the server now holds.
-          const place = state.entries.findIndex((entry) => entry.id === event.id);
+          const place = placeOf(event.id);
+          replied(place);
           if (place >= newest) {
             newest = place;
             setConfirm(event.result.confirm);
@@ -83,6 +115,8 @@ export function createConversation(socket: ConversationSocket) {
         }
         break;
       case "error":
+        // An unknown id is not an input sent from here: -1 leaves the hidden question alone.
+        replied(placeOf(event.id));
         setReply(event.id, "", event.message);
         break;
     }
@@ -107,9 +141,7 @@ export function createConversation(socket: ConversationSocket) {
         update({ notice: NOT_SENT });
         return;
       }
-      // Any input answers or cancels a pending question.
-      newest = state.entries.length;
-      setConfirm(null);
+      hideConfirm();
       update({ draft: "", notice: null, entries: [...state.entries, { id, command: text, reply: null }] });
     },
     answer: (answer: Answer) => {
@@ -120,8 +152,7 @@ export function createConversation(socket: ConversationSocket) {
         update({ notice: NOT_SENT });
         return;
       }
-      newest = state.entries.length;
-      setConfirm(null);
+      hideConfirm();
       const command = answer === "yes" ? "Yes" : "No";
       update({ notice: null, entries: [...state.entries, { id, command, reply: null }] });
     },

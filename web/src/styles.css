@@ -50,12 +50,19 @@ li p {
   overflow-wrap: anywhere;
 }
 
-/* A reversed column starts scrolled to its end and stays there as replies arrive. The 20rem is what is around it. */
+/* A reversed column starts scrolled to its end and stays there as replies arrive. The 20rem is what is around it,
+   and the 4rem keeps the newest reply in sight on a phone on its side. */
 .replies {
   display: flex;
   flex-direction: column-reverse;
   overflow-y: auto;
-  max-height: max(8rem, 100dvh - 20rem);
+  max-height: max(4rem, 100dvh - 20rem);
+}
+
+/* The scrolling box cuts off what sticks out, so the numbers need room up to 999. */
+.replies ol {
+  margin: 0.5rem 0;
+  padding-left: 2.5rem;
 }
 
 ol,

@@ -22,7 +22,12 @@ export function watchNotes(
     );
   };
   const unsubscribe = socket.subscribe((event) => {
-    if (event.type === "state" && event.state === "open") read();
+    if (event.type !== "state") return;
+    if (event.state === "open") read();
+    else if (event.state === "busy") {
+      latest++;
+      show({ error: "Jarvis is busy." });
+    }
   });
   read();
   return () => {
