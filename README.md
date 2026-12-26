@@ -53,6 +53,16 @@ python scripts/check.py --docker   # also builds the image, starts it, asks for 
 
 `--docker` needs port 8000 free. Run it on its own.
 
+Browser tests use the running site at iPhone and laptop size. They are not part of the checks above:
+
+```sh
+python -m pytest -m browser
+```
+
+Setup already installed what they need. They build the page, start their own servers on free ports with temporary
+data, and use the installed Microsoft Edge, so no browser is downloaded. Without Edge, run `playwright install chromium`
+once and set `JARVIS_TEST_BROWSER=chromium`. The iPhone size is Chromium with the phone's screen and touch, not Safari.
+
 ## Before every push
 
 ```sh
