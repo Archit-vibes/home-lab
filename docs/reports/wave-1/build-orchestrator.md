@@ -10,16 +10,13 @@ test is its failing proof).
 - [contracts](../../contracts.md): every line the fixes change, the `browser` marker, `--browser`, the new limits.
 - `bugs.md` Status column; one README paragraph on TF-03 reworded so it claims no more than is known.
 
-### Checks run by me
+### Checks run by me (the four diffs were read; accepted apart from the socket cap)
 - After each merge `scripts/check.py`: only the failures belonging to unmerged branches, except after the edge merge:
   4 new errors (socket cap 32 under one integration module's open sockets). Sent back; now 96 connections, 64 sockets.
 - After the last merge, `check.py --browser`: 1041 pytest, 107 web, 120 browser tests passed, 0 failed.
-- Final `check.py --docker --browser`: FINAL_RESULT
+- Final `check.py --docker --browser`: passed at `b8169ef`: image healthy; 1041 pytest, 107 web, 120 browser, 0 failed.
 - BS-04 original probe: the 757-byte file is refused, peak 48 MiB (was 1.8 GB). `check_secrets.py --all`: passed.
 - No tracked file is ignored (`git ls-files -ci --exclude-standard` empty). Worktrees, branches and test containers gone.
-
-### Review
-Four diffs read; accepted apart from the socket cap.
 
 ### TF-03
 Windows without Docker only. The README command now uses the selector loop (0 of 25 hangs, test-functional). The cause
@@ -38,7 +35,6 @@ is probably CPython #160429, not proven, and the hang was not reproduced in this
 ### Not tested
 iPhone and Safari (on-screen keyboard may cover the box), the ProBook, native Linux, real models beside the new limits,
 a real recorder's clips, peak memory of `check.py --browser`, Docker figures for limits after they were raised.
-
-## Original build (before quality testing)
+## Original build
 Built the typed-command app, the wave 0 build findings and D-051; full text at commit `c4eb43e`. Open from it: R-193 and
 R-206 still name InsightFace; the secrets check misses parts of BS-19, BS-21, BS-23; face and voice models unmeasured.

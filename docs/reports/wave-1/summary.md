@@ -14,7 +14,7 @@
 Fix round 1:
 
 - 24 rows fixed and marked "needs retest"; only BS-27 stays open (D-056). Contracts updated.
-- Merged `main`: FINAL_SHORT
+- Merged `main`: 1041 pytest, 107 web and 120 browser tests, 0 failed; Docker image built and healthy.
 - TF-03 is a workaround (Windows without Docker): selector loop in the README command; cause not proven.
 - For a decision: skill-skipping name rule, wider `.gitignore`, assumed memory for models. See the build report.
 - Not tested: iPhone, ProBook, native Linux, real models beside the new limits.
