@@ -5,17 +5,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-import traceback
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 import httpx
 
-from core.logs import APP_LOGGER
+from core.logs import APP_LOGGER, frames
 
 if TYPE_CHECKING:
     from core.config import Settings
@@ -102,12 +100,8 @@ class SafeLogger:
 
     def exception(self, event: str, exc: BaseException, **fields: object) -> None:
         """The type and `file:line` frames of `exc`, never its message."""
-        frames = ",".join(
-            f"{'/'.join(Path(frame.filename).parts[-3:])}:{frame.lineno}"
-            for frame in traceback.extract_tb(exc.__traceback__)
-        )
         line = " ".join([event, *(_field(k, v) for k, v in fields.items())])
-        self._log.error("%s error_type=%s at=%s", line, type(exc).__name__, frames)
+        self._log.error("%s error_type=%s at=%s", line, type(exc).__name__, frames(exc.__traceback__))
 
 
 @dataclass(frozen=True)
