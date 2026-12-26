@@ -88,4 +88,4 @@ def test_build_app_reads_the_environment(tmp_path: Path, monkeypatch: pytest.Mon
     app = build_app()
     with TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 1)) as client:
         assert client.get("/api/health").status_code == 200
-    assert app.state.models.stt is None  # the wave 1 stubs load nothing
+    assert app.state.models.stt is not None  # adapters load on first use; missing files are logged, not raised

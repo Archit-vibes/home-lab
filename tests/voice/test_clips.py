@@ -11,7 +11,7 @@ import pytest
 from core import auth
 from core.config import ROOT, Config, LimitsConfig, VoiceCheckConfig
 from core.models import ModelUnavailable
-from core.pipeline import NOT_ASKED_YET, REJECTED, TOO_SHORT
+from core.pipeline import NOT_ASKED_YET, NOT_HERE, REJECTED, TOO_SHORT
 from core.voice.gateway import NOT_SET_UP, SAY_AGAIN, TOO_LONG, UNREADABLE
 from tests.fakes.app import history, query, running
 from tests.fakes.demo_skill import calls
@@ -189,6 +189,21 @@ def test_a_spoken_yes_from_an_accepted_clip_runs_once(app: App, said: str) -> No
         app.clock.advance(1)
         assert speak(socket, "c3")["status"] == "unknown"
     assert calls() == [("launch",)]
+
+
+@pytest.mark.parametrize(("speech", "accept"), [(1.5, True), (0.5, True), (0.5, False)])
+def test_a_spoken_yes_on_another_connection_runs_nothing(app: App, speech: float, accept: bool) -> None:
+    """D-064, also for a yes too short to check: no tap prompt for a question this page was never asked."""
+    app.stt.texts = ["yes"]
+    with connect(app.client) as asker:
+        typed(asker, "c1", "launch rocket")
+        app.clock.advance(1)
+        app.check.accept = accept
+        with connect(app.client) as other:
+            result = speak(other, "c2", recording(speech=speech))
+        assert result["confirm"] is None
+        assert result["reply"] == (NOT_HERE if accept else REJECTED)
+    assert calls() == []
 
 
 def test_bl07_a_yes_recorded_before_the_question_does_not_count(app: App) -> None:

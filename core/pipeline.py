@@ -29,6 +29,7 @@ CANCELLED = "Cancelled. Nothing was done."
 TOO_SHORT = "That was too short to check. Tap Yes or No, or say a longer answer."
 NOT_ASKED_YET = "I hadn't asked yet when you said that. Please answer again."
 REJECTED = "Sorry, I only listen to Archit."
+NOT_HERE = "That question was not asked here, so nothing was run. Please ask again."
 
 Source = Literal["typed", "voice"]
 _Result = TypeVar("_Result")
@@ -38,6 +39,13 @@ _Result = TypeVar("_Result")
 class PendingConfirm:
     id: str
     expires_at: datetime
+
+
+@dataclass(eq=False)
+class Link:
+    """One live connection. A question belongs to the one it was asked on, and ends with it (D-064)."""
+
+    closed: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,6 +91,7 @@ class _Pending:
     command: _Command
     asked_at: datetime
     matched: dict[str, Any]  # the arguments as matched; the question may have replaced those in `command`
+    link: Link | None  # None: asked over plain HTTP, so only its id answers it
 
 
 @dataclass(frozen=True)
@@ -92,6 +101,7 @@ class _Turn:
     heard: str
     personality: Personality
     number: int  # counts the session's inputs, so a slow command knows a newer one arrived
+    link: Link | None = None
 
 
 class Pipeline:
@@ -125,17 +135,25 @@ class Pipeline:
         session: Session,
         speech_seconds: float | None = None,
         recorded_at: datetime | None = None,
+        link: Link | None = None,
     ) -> CommandResult:
-        """`speech_seconds`: detected speech without silence. `recorded_at`: when recording began."""
-        return await self._own_task(self._run_text(text, source, session, speech_seconds, recorded_at))
+        """`speech_seconds`: detected speech without silence. `recorded_at`: when recording began.
 
-    async def short_reply(self, speech_seconds: float, *, session: Session) -> CommandResult | None:
+        `link`: the connection the input came on. A bare yes or no answers only a question asked on the same one.
+        """
+        return await self._own_task(self._run_text(text, source, session, speech_seconds, recorded_at, link))
+
+    async def short_reply(
+        self, speech_seconds: float, *, session: Session, link: Link | None = None
+    ) -> CommandResult | None:
         """The tap-or-say-more reply while a question is pending and the speech is too short, else None.
 
         Given whatever the voice check says, so it keeps no words and does not extend the session.
         """
         pending = self._waiting(session)
-        if not pending or speech_seconds >= self._config.voice_check.confirm_min_seconds:
+        if not pending or not self._asked_on(pending, link):
+            return None
+        if speech_seconds >= self._config.voice_check.confirm_min_seconds:
             return None
         command = pending.command
         personality = await self._personalities.active()
@@ -165,6 +183,13 @@ class Pipeline:
         """
         await self._own_task(self._refuse(session))
 
+    async def disconnected(self, link: Link) -> None:
+        """The connection is gone: what was asked on it can no longer be answered, by id or by word.
+
+        It takes its place in line like any input, so a yes that arrived before the loss still counts.
+        """
+        await self._own_task(self._disconnected(link))
+
     async def record_rejected(self, session: Session) -> CommandResult:
         """A clip that failed the voice check: nothing of what it said is kept (D-007)."""
         personality = await self._personalities.active()
@@ -192,6 +217,11 @@ class Pipeline:
         self._new_input(session)  # voids a question that a slower command has yet to ask
         self._pending.pop(session.id, None)
 
+    async def _disconnected(self, link: Link) -> None:
+        link.closed = True  # a question still being made on it is not asked
+        for session_id in [key for key, pending in self._pending.items() if pending.link is link]:
+            del self._pending[session_id]
+
     async def _run_text(
         self,
         text: str,
@@ -199,6 +229,7 @@ class Pipeline:
         session: Session,
         speech_seconds: float | None,
         recorded_at: datetime | None,
+        link: Link | None,
     ) -> CommandResult:
         said = text.strip()
         if source == "voice":
@@ -207,9 +238,11 @@ class Pipeline:
         word = normalize(rest)
         # The pending question is dealt with before anything is awaited, so inputs take effect in the order given.
         number = self._new_input(session)
-        pending, refusal = None, None
+        pending, refusal, elsewhere = None, None, False
         if word in ("yes", "no"):
             pending = self._waiting(session)
+            if pending and not self._asked_on(pending, link):
+                pending, elsewhere = None, True  # it goes like any other input, so no later yes can be mistaken
             if pending and word == "yes" and source == "voice":
                 refusal = self._spoken_yes_refusal(pending, speech_seconds, recorded_at)
             if not refusal:
@@ -222,7 +255,9 @@ class Pipeline:
                 await self._personalities.set_active(named.id)
             except sqlite3.Error as exc:  # the command still runs, answered by the one that was named (BL-41)
                 self._log.exception("personality_not_saved", exc, personality=named.id)
-        turn = _Turn(session, source, said, named or await self._personalities.active(), number)
+        turn = _Turn(session, source, said, named or await self._personalities.active(), number, link)
+        if elsewhere:
+            return await self._finish(turn, "unknown", Reply(NOT_HERE))
         if word in ("yes", "no"):
             return await self._answer(turn, pending, word == "yes", refusal)
         if source == "voice" and not named:
@@ -279,6 +314,10 @@ class Pipeline:
             return None, said
         return named, said[parts[count - 1].end :].lstrip(" \t\r\n,.!?;:-\u2013\u2014")
 
+    @staticmethod
+    def _asked_on(pending: _Pending, link: Link | None) -> bool:
+        return link is not None and pending.link is link
+
     def _waiting(self, session: Session) -> _Pending | None:
         pending = self._pending.get(session.id)
         if pending and self._clock.utcnow() >= pending.confirm.expires_at:
@@ -323,12 +362,13 @@ class Pipeline:
             context = self._skills.context(skill, turn.personality)
             if declared.confirm and not confirmed:
                 question = await self._skills.confirm(skill, name, command.args, context)
-                if self._inputs[turn.session.id] != turn.number:  # a newer input voided it before it was asked
+                # A newer input, or the loss of its connection, voided it before it was asked.
+                if self._inputs[turn.session.id] != turn.number or (turn.link and turn.link.closed):
                     return await self._finish(turn, "cancelled", Reply(CANCELLED), action=action, template=template)
                 expires = self._clock.utcnow() + timedelta(seconds=self._config.confirm.expires_seconds)
                 pending = PendingConfirm(secrets.token_urlsafe(16), expires)
                 asked = _Command(skill, name, question.args, command.phrase)
-                self._pending[turn.session.id] = _Pending(pending, asked, self._clock.utcnow(), command.args)
+                self._pending[turn.session.id] = _Pending(pending, asked, self._clock.utcnow(), command.args, turn.link)
                 reply = Reply(encodable(question.question))
                 return await self._finish(turn, "confirm", reply, action=action, template=template, confirm=pending)
             reply = await self._skills.run(skill, name, command.args, context)

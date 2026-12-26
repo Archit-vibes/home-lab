@@ -93,7 +93,7 @@ describe("conversation", () => {
   it("keeps the question when the answer can't be sent", () => {
     const { conversation, ask, last } = setup();
     ask();
-    last().drop();
+    last().readyState = 2; // closing, and not yet said to be lost
     conversation.answer("yes");
     expect(conversation.get()).toMatchObject({ confirm: { id: "k1" }, notice: NOT_SENT });
   });
@@ -113,18 +113,18 @@ describe("conversation", () => {
   });
 
   it("drops the question when it expires", () => {
-    const { conversation, ask } = setup();
+    const { conversation, ask, last } = setup();
     ask();
-    vi.advanceTimersByTime(59_999);
+    last().passTime(59_999, vi.advanceTimersByTime.bind(vi));
     expect(conversation.get().confirm).not.toBeNull();
     vi.advanceTimersByTime(1);
     expect(conversation.get().confirm).toBeNull();
   });
 
   it("leaves the server to decide when the phone's clock is past the expiry", () => {
-    const { conversation, ask } = setup();
+    const { conversation, ask, last } = setup();
     ask("2025-12-31T23:00:00Z");
-    vi.advanceTimersByTime(PAST_ANY_EXPIRY);
+    last().passTime(PAST_ANY_EXPIRY, vi.advanceTimersByTime.bind(vi));
     expect(conversation.get().confirm).not.toBeNull();
   });
 });

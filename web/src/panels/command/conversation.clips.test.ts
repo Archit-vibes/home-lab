@@ -35,7 +35,7 @@ function setup() {
   const ask = () => {
     reply(type("launch rocket"), question);
   };
-  return { conversation, type, reply, fail, shown, ask, inputs };
+  return { conversation, type, reply, fail, shown, ask, inputs, last: fake.last };
 }
 
 describe("a recording", () => {
@@ -119,6 +119,15 @@ describe("a recording", () => {
     conversation.startClip("v1");
     reply("v1", { status: "confirm", reply: "Tap Yes or No.", confirm });
     expect(shown()).toEqual(confirm);
+  });
+
+  it("does not bring the question back when the connection is lost while it is recorded", () => {
+    const { conversation, ask, shown, last } = setup();
+    ask();
+    conversation.startClip("v1");
+    last().drop();
+    conversation.dropClip("v1", "The connection was lost.");
+    expect(shown()).toBeNull();
   });
 
   // Wave 1 bug-logic note: the clip's place is its place in send order.

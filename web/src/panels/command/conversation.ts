@@ -7,6 +7,7 @@ export const NO_REPLY = "The connection was lost before a reply. This may or may
 export const NOT_SENT = "Not sent: there is no connection. Try again when it is back.";
 /** A spoken command until its words are known. */
 export const SPOKEN = "Spoken command";
+export const ASK_AGAIN = "The connection was lost, so the question was dropped. Ask again if you still want it.";
 
 export interface Entry {
   id: string;
@@ -73,7 +74,7 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
     if (hidden && place >= hidden.place) hidden = null;
   };
 
-  /** With the connection lost the server may never have had the input, and may still hold the question. */
+  /** The question that recordings hid comes back, unless it has expired. */
   const showHidden = () => {
     if (!hidden) return;
     const { confirm, timed: expires } = hidden;
@@ -102,20 +103,27 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
     });
   };
 
+  // A question went with the lost connection: said once there is a connection to ask it again on.
+  let lost = false;
+
   const onEvent = (event: SocketEvent) => {
     switch (event.type) {
       case "state":
         update({
           connection: event.state,
-          notice: event.state === "open" ? null : state.notice,
+          notice: event.state !== "open" ? state.notice : lost ? ASK_AGAIN : null,
           entries:
             event.state === "open"
               ? state.entries
               : state.entries.map((entry) => (entry.reply === null ? { ...entry, reply: NO_REPLY } : entry)),
         });
-        // A locked session is over, and its question with it.
-        if (event.state === "locked") hidden = null;
-        else if (event.state !== "open") showHidden();
+        if (event.state === "open") lost = false;
+        else {
+          // The server drops a question with its connection (D-064), so no button may offer it.
+          lost = event.state !== "locked" && (lost || state.confirm !== null || hidden !== null);
+          hidden = null;
+          setConfirm(null);
+        }
         break;
       case "result":
         setReply(event.id, event.result.heard ?? "", event.result.reply);

@@ -16,7 +16,7 @@ from core import audio, auth
 from core.auth import Session
 from core.context import SafeLogger
 from core.models import Audio, ModelUnavailable, SpeechToText, run
-from core.pipeline import CommandResult, Pipeline
+from core.pipeline import CommandResult, Link, Pipeline
 from core.voice.sentences import sentences
 
 SendAudio = Callable[[int, bool, bytes], Awaitable[None]]  # seq, filler, wav
@@ -45,8 +45,10 @@ class VoiceGateway:
         self._state = state
         self._log = SafeLogger()
 
-    async def clip(self, data: bytes, mime: str, session: Session, recorded_at: datetime) -> CommandResult:
-        """Raises `ClipError` for a clip that cannot be used at all."""
+    async def clip(
+        self, data: bytes, mime: str, session: Session, recorded_at: datetime, *, link: Link | None = None
+    ) -> CommandResult:
+        """Raises `ClipError` for a clip that cannot be used at all. `link`: the connection it came on."""
         models = self._state.models
         stt: SpeechToText | None = models.stt if models else None
         if stt is None:
@@ -66,7 +68,7 @@ class VoiceGateway:
         heard, accepted = await self._check_and_transcribe(stt, samples)
         pipeline: Pipeline = self._state.pipeline
         if not accepted:
-            short = await pipeline.short_reply(seconds, session=session)
+            short = await pipeline.short_reply(seconds, session=session, link=link)
             return short or await pipeline.record_rejected(session)
         if isinstance(heard, ModelUnavailable):
             raise ClipError("bad_request", NOT_SET_UP) from heard
@@ -75,7 +77,7 @@ class VoiceGateway:
         if not heard:
             return await self._say_again()
         return await pipeline.run_text(
-            heard, source="voice", session=session, speech_seconds=seconds, recorded_at=recorded_at
+            heard, source="voice", session=session, speech_seconds=seconds, recorded_at=recorded_at, link=link
         )
 
     async def _check_and_transcribe(self, stt: SpeechToText, samples: Audio) -> tuple[str | BaseException, bool]:

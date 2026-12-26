@@ -74,7 +74,7 @@ describe("conversation edges", () => {
   it("keeps a question whose expiry can't be read, for the server to judge", () => {
     const { conversation, type, last } = setup();
     last().receive(result(type("launch rocket"), { ...question, confirm: { id: "k1", expires_at: "soon" } }));
-    vi.advanceTimersByTime(600_000);
+    last().passTime(600_000, vi.advanceTimersByTime.bind(vi));
     expect(conversation.get().confirm).toMatchObject({ id: "k1" });
   });
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeConnection, result } from "../../test/fakeSocket";
-import { createConversation } from "./conversation";
+import { ASK_AGAIN, createConversation } from "./conversation";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-01-01T00:00:00Z") });
@@ -31,90 +31,55 @@ function asked(asks = confirm) {
   return { ...fake, conversation, type, reply, lastId, shown: () => conversation.get().confirm };
 }
 
-describe("the question when the connection is lost (TF-04)", () => {
-  it("comes back when a typed input got no reply, and still expires", () => {
-    const { type, last, shown } = asked();
-    type("note abc");
-    expect(shown()).toBeNull();
-    last().drop();
-    expect(shown()).toEqual(confirm);
-    vi.advanceTimersByTime(60_000);
-    expect(shown()).toBeNull();
+// D-064: the server cancels a question with its connection, so the page never offers it again (TF-08).
+describe("the question when the connection is lost", () => {
+  const notice = (fake: ReturnType<typeof asked>) => fake.conversation.get().notice;
+  const back = (fake: ReturnType<typeof asked>) => {
+    vi.advanceTimersByTime(20_000);
+    fake.last().open();
+  };
+
+  it("goes at once, and the page says to ask again when it is back", () => {
+    const fake = asked();
+    fake.last().drop();
+    expect(fake.shown()).toBeNull();
+    back(fake);
+    expect(fake.shown()).toBeNull();
+    expect(notice(fake)).toBe(ASK_AGAIN);
+    fake.type("note abc");
+    expect(notice(fake)).toBeNull();
   });
 
-  it.each(["yes", "no"] as const)("comes back when %s got no reply", (answer) => {
-    const { conversation, last, shown } = asked();
-    conversation.answer(answer);
-    last().drop();
-    expect(shown()).toEqual(confirm);
+  it.each(["note abc", "land the capsule"])("does not come back when %s got no reply", (text) => {
+    const fake = asked();
+    fake.type(text);
+    fake.last().drop();
+    expect(fake.shown()).toBeNull();
+    back(fake);
+    expect(fake.shown()).toBeNull();
+    expect(notice(fake)).toBe(ASK_AGAIN);
   });
 
-  it("comes back when several inputs got no reply", () => {
-    const { type, last, shown } = asked();
-    type("one");
-    type("two");
-    last().drop(1013);
-    expect(shown()).toEqual(confirm);
+  it.each(["yes", "no"] as const)("does not come back when %s got no reply", (answer) => {
+    const fake = asked();
+    fake.conversation.answer(answer);
+    fake.last().drop(1013);
+    back(fake);
+    expect(fake.shown()).toBeNull();
   });
 
-  it("stays away when it has expired", () => {
-    const { type, last, shown } = asked();
-    type("note abc");
-    vi.advanceTimersByTime(60_000);
-    last().drop();
-    expect(shown()).toBeNull();
+  it("says nothing about a question when there was none", () => {
+    const fake = asked();
+    fake.reply(fake.type("note abc"));
+    fake.last().drop();
+    back(fake);
+    expect(notice(fake)).toBeNull();
   });
 
-  it("comes back when the phone's clock was already past the expiry", () => {
-    const late = { id: "k1", expires_at: "2025-12-31T23:00:00Z" };
-    const { type, last, shown } = asked(late);
-    type("note abc");
-    last().drop();
-    expect(shown()).toEqual(late);
-  });
-
-  it("stays away after a normal reply", () => {
-    const { type, reply, last, shown } = asked();
-    reply(type("note abc"));
-    last().drop();
-    expect(shown()).toBeNull();
-  });
-
-  it("stays away after an error reply", () => {
-    const { type, last, shown } = asked();
-    const id = type("too long");
-    last().receive({ type: "error", id, code: "too_large", message: "That is too long." });
-    last().drop();
-    expect(shown()).toBeNull();
-  });
-
-  it("stays away when the first of two inputs was answered", () => {
-    const { type, reply, last, shown } = asked();
-    const first = type("one");
-    type("two");
-    reply(first);
-    last().drop();
-    expect(shown()).toBeNull();
-  });
-
-  it("comes back when only an older input or an unrelated message was answered", () => {
-    const { type, reply, lastId, conversation, last, shown } = asked();
-    conversation.answer("no");
-    reply(lastId());
-    const slow = type("slow");
-    reply(type("launch rocket"), question);
-    type("note abc");
-    reply(slow);
-    last().receive({ type: "error", id: "v9", code: "bad_request", message: "No clip is open." });
-    reply("v10", { status: "rejected", reply: "Sorry, I only listen to Archit." });
-    last().drop();
-    expect(shown()).toEqual(confirm);
-  });
-
-  it("does not come back once the page is locked", () => {
-    const { type, last, shown } = asked();
-    type("note abc");
-    last().receive({ type: "locked" });
-    expect(shown()).toBeNull();
+  it("says nothing once the page is locked", () => {
+    const fake = asked();
+    fake.last().receive({ type: "locked" });
+    expect(fake.shown()).toBeNull();
+    expect(notice(fake)).toBeNull();
   });
 });
