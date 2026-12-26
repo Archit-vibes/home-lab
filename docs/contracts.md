@@ -468,7 +468,8 @@ audio is binary. `id` is chosen by the client (at most 64 characters) and echoed
 A message over 1 MiB closes the socket (1009), so the page sends audio in smaller frames. Over `sockets` open: accepted,
 then closed 1013. Over `open_clips` or `pending_commands`, or a clip open past `clip_open_seconds`: `error` `bad_request`.
 
-On close 1013 or 1011 the page waits 10 s before reconnecting and says Jarvis is busy (BS-34).
+On close 1013 or 1011 the page waits 10 s before reconnecting (BS-34). On 1013 it says Jarvis is busy; on 1011 (the
+server is not working) that it can't reach Jarvis.
 
 For the wave 2 voice agent: the page must add a clip's entry, in send order, when it sends `clip.start`. A result for an
 id it does not know counts as the newest input, so a late older clip could clear a newer question.
@@ -570,9 +571,9 @@ or above `name_similarity`) or the sound is: equal, non-empty `jellyfish.metapho
 removed. A name or mishearing is also refused if it equals the first word of a phrase, `yes` or `no`. Tests keep the
 pairs that must be refused (Jarvis/Jervis, Yuki/Yuuki, Yuki/Yookey) and allowed (Jarvis/Friday, Jarvis/Yuki).
 The default and the known personalities (if neither is installed, the first) are
-never refused for a command word. An installed personality wins over a skill (D-059): a skill whose phrase starts with
-the name or mishearing of any of them is skipped, and the rows of a skipped or removed skill refuse no personality
-(the user's own phrases still do).
+never refused for a command word. Any other is refused when its name is the first word of a phrase that an earlier
+start already stored (R-062). An installed personality that is not refused wins over a skill (D-059), so on a fresh
+database the personality wins: a skill whose phrase starts with one of its names or mishearings is skipped.
 Personalities already in `known_personalities` win, then folder order. Loaded at start. If the stored active one is gone,
 `personalities.default` or the first installed is used. The log line names both folders.
 

@@ -20,12 +20,10 @@ from tests.integration.service import Service
         ("bad", "error", "Something went wrong with the lab skill."),
     ],
 )
-def test_answers_of_every_kind(stopped: Server, service: Service, name: str, status: str, reply: str) -> None:
-    stopped.config["skills"]["lab"]["service"] = service.url
-    stopped.start()
-    answer = stopped.say(f"fetch {name}")
+def test_answers_of_every_kind(shared: Server, shared_service: Service, name: str, status: str, reply: str) -> None:
+    answer = shared.say(f"fetch {name}")
     assert (answer["status"], answer["reply"]) == (status, reply)
-    assert service.requests == [name]  # asked once: nothing is tried again
+    assert shared_service.requests == [name]  # asked once: nothing is tried again
 
 
 def test_a_slow_service_is_given_up_and_holds_up_nobody(stopped: Server, service: Service) -> None:
