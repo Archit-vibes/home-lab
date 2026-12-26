@@ -33,6 +33,7 @@ Run `bash scripts/timing.sh start <wave> <task> <agent>` when you begin and `bas
 - Memory is shared, about 16 GB in total. Only one agent at a time may run speech or face models or the full Docker setup, so mark those tests `models` or `docker` and run them on their own, not in parallel. Speed measurements also run alone.
 - Aim for scripts that measure or check something to finish in about a minute, unless a reliable answer needs longer.
 - Stop only processes and containers you started.
+- The scratchpad and `logs/` are shared. Keep your files in your own subfolder, named after you and the round, and never run or overwrite another agent's file.
 
 ## Safety
 
