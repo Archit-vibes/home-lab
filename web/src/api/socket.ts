@@ -8,6 +8,7 @@ export const PING_MS = 25_000;
 export const CONNECT_TIMEOUT_MS = 10_000;
 export const MAX_RETRY_MS = 10_000;
 const LOCKED_CLOSE = 4401;
+const ORIGIN_CLOSE = 4403;
 const OPEN = 1;
 
 export type ConnectionState = "connecting" | "open" | "lost" | "locked";
@@ -32,7 +33,7 @@ export interface WebSocketLike {
 export interface SocketDeps {
   create: () => WebSocketLike;
   lock: Lock;
-  /** Asked after a handshake fails: a browser does not always report the 4401 of a refused one. */
+  /** Asked after a handshake fails: a close before accept reaches a browser without its code. */
   checkLocked: () => Promise<boolean>;
 }
 
@@ -171,10 +172,9 @@ export class JarvisSocket {
     socket.close();
   }
 
-  private retry(): void {
+  private retry(delay = Math.min(1000 * 2 ** this.attempts, MAX_RETRY_MS)): void {
     this.drop();
     this.setState("lost");
-    const delay = Math.min(1000 * 2 ** this.attempts, MAX_RETRY_MS);
     this.attempts += 1;
     this.retryTimer = setTimeout(() => {
       this.open();
@@ -213,7 +213,8 @@ export class JarvisSocket {
         this.deps.lock.set(true);
         return;
       }
-      this.retry();
+      // A refused origin is accepted and then closed, so `open` has already reset the backoff.
+      this.retry(code === ORIGIN_CLOSE ? MAX_RETRY_MS : undefined);
       if (!opened) void this.askIfLocked();
     };
   }

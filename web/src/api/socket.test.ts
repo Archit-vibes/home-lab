@@ -207,3 +207,32 @@ describe("JarvisSocket connection", () => {
     expect(sockets).toHaveLength(1);
   });
 });
+
+// The server accepts a refused handshake and then closes it, so `open` comes first (contracts section 8).
+describe("JarvisSocket refused handshake", () => {
+  it("waits the longest delay every time after close 4403", () => {
+    const { socket, sockets, lock, last } = fakeConnection();
+    socket.connect();
+    for (let count = 1; count <= 3; count++) {
+      last().open();
+      last().drop(4403);
+      expect(socket.state).toBe("lost");
+      vi.advanceTimersByTime(MAX_RETRY_MS - 1);
+      expect(sockets).toHaveLength(count);
+      vi.advanceTimersByTime(1);
+      expect(sockets).toHaveLength(count + 1);
+    }
+    expect(lock.get()).toBe(false);
+  });
+
+  it("shows locked after close 4401 and does not reconnect", () => {
+    const { socket, sockets, lock, last } = fakeConnection();
+    socket.connect();
+    last().open();
+    last().drop(4401);
+    vi.advanceTimersByTime(60_000);
+    expect(lock.get()).toBe(true);
+    expect(socket.state).toBe("locked");
+    expect(sockets).toHaveLength(1);
+  });
+});

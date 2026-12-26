@@ -21,6 +21,7 @@ export interface AuthStatus {
   unlocked: boolean;
   methods: string[];
   test_services: boolean;
+  clip_seconds: number;
 }
 
 export type Answer = "yes" | "no";

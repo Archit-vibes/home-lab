@@ -34,5 +34,8 @@ Done for R-012 (Yes/No side), R-023 (shown as text), R-026 (web list), R-102, R-
 - The real server (built in parallel); the Vite dev proxy was not run (no server on 8000 allowed).
 - A real phone; Safari and Firefox; audio frames from a real server.
 
+Review fixes (BL-08, AC-04): main merged; close 4403 now waits 10 s (new test failed before the fix), 4401 after
+open shows locked (tested), `AuthStatus.clip_seconds` added. Lint, typecheck, 61 tests, build pass.
+
 ## Bugs
 None filed.
