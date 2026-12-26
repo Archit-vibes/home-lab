@@ -1,0 +1,29 @@
+.devices li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.devices-screen form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.devices-screen label {
+  display: flex;
+  flex-direction: column;
+}
+
+.devices-screen select {
+  min-height: 2.75rem;
+  max-width: 100%;
+  font: inherit;
+}
+
+/* The shared style lets inputs grow along a row; here the form is a column. */
+.devices-screen input {
+  flex: none;
+}
