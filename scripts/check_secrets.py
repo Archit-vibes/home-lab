@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Refuse to push secrets or personal data (R-154, R-155). Standard library only.
 
-Scans every commit reachable from HEAD, local branches and local tags that is not on the remote, or with `--all`
-all of history, remote-tracking branches included: each added or changed file version, commit and tag messages, and
-author, committer and tagger emails.
+Scans every commit reachable from HEAD, local branches, tags and notes that is not on the remote, or with `--all`
+all of history, remote-tracking branches included: each added or changed file version, commit and tag messages, ref
+names, and author, committer and tagger emails.
 Prints commit, file, line and rule, never the value found. Exit status: 0 clean, 1 findings, 2 could not check.
 """
 
@@ -30,21 +30,58 @@ SECRET_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("google-refresh-token", re.compile(r"(?<![A-Za-z0-9:/])1//[0-9A-Za-z_\-]{30,}")),
     ("google-client-secret", re.compile(r"GOCSPX-[0-9A-Za-z_\-]{20,}")),
     ("private-key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----")),
-    ("jwt", re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}")),
+    # Starts only at the start of a run and never backtracks into it, so that a long line stays quick.
+    (
+        "jwt",
+        re.compile(
+            r"(?<![A-Za-z0-9_\-])(?=[A-Za-z0-9_\-]*?eyJ[A-Za-z0-9_\-]{8})[A-Za-z0-9_\-]++"
+            r"\.eyJ[A-Za-z0-9_\-]{8,}+\.[A-Za-z0-9_\-]{8}"
+        ),
+    ),
     ("aws-access-key", re.compile(r"(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])")),
     ("slack-token", re.compile(r"xox[abposr]-[0-9A-Za-z\-]{20,}")),
 )
 
-_SECRET_NAME = r"[A-Za-z0-9_\-]*(?:password|passwd|secret|token|api[_\-]?key|access[_\-]?key)s?(?![A-Za-z0-9_\-])[\"']?"
-QUOTED_ASSIGNMENT = re.compile(_SECRET_NAME + r"\s*(?::|=|:=|=>)\s*[bfr]?([\"'])(?P<value>[^\"'\s]{8,})\1", re.I)
+# No rule may start with an open-ended repeat: every search must stay linear in the length of the line (BL-25).
+_KEYWORD = r"(?:password|passwd|passphrase|secret(?:[_\-]key)?|token|api[_\-]?key|access[_\-]?key)s?"
+_SECRET_NAME = _KEYWORD + r"(?![A-Za-z0-9_\-])[\"']?"
+QUOTED_ASSIGNMENT = re.compile(
+    _SECRET_NAME
+    + r"\s*(?::\s*[\w.\[\] |]{1,40}?=|:=|=>|:|=)\s*[bfr]?"  # the first form is a type annotation
+    + r"(?:\"(?P<double>[^\"\n]{8,})\"|'(?P<single>[^'\n]{8,})')",
+    re.I,
+)
 # Unquoted `name=value` or `name: value`, only in files where that is how values are written.
-BARE_ASSIGNMENT = re.compile(_SECRET_NAME + r"\s*[:=]\s*(?P<value>[A-Za-z0-9+/_\-.=~]{8,})(?=\s|$|[,;])", re.I)
-BARE_SUFFIXES = {".env", ".yaml", ".yml", ".ini", ".toml", ".cfg", ".conf", ".properties", ".sh", ".md", ".txt", ""}
-PLACEHOLDER = re.compile(r"^[$<{%*]|^\.\.\.|^https?://[^@]*$|example|changeme|placeholder", re.I)
+BARE_ASSIGNMENT = re.compile(_SECRET_NAME + r"\s*[:=]\s*(?P<value>(?![\"'`])\S{8,}+)", re.I)
+DOCKER_ENV = re.compile(r"\s*(?:ENV|ARG)\s+\w*(?i:" + _KEYWORD + r")\s+(?![\"'])(?P<value>\S{8,}+)\s*$")
+# Where prose or code surrounds the value, it has to look like one token.
+PROSE_VALUE = re.compile(r"[A-Za-z0-9+/_\-.=~]{8,}+(?![^,;])")
+BARE_SUFFIXES = {".env", ".yaml", ".yml", ".ini", ".toml", ".cfg", ".conf", ".properties", ".sh", ".ps1", ".md", ".txt"}
+# In these files an unquoted value is the value, whatever characters it has.
+CONFIG_SUFFIXES = {".env", ".yaml", ".yml", ".ini", ".toml", ".cfg", ".conf", ".properties"}
+BEARER = re.compile(
+    r"(?<![A-Za-z])(?P<header>authorization[\"']?\s*[:=,]\s*(?:[bfr]?[\"']\s*)?)?bearer\s+"
+    r"(?P<value>[A-Za-z0-9._~+/=\-]{8,}+)",
+    re.I,
+)
+URL_PASSWORD = re.compile(r"://[^\s/:@?#\"'`<>]{0,256}+:(?P<value>[^\s/?#\"'`<>]{1,256})@")
+URL_PASSWORD_WORDS = {"pass", "password", "pwd"}  # how documents write the shape of such a URL
+
+# A whole value that stands for a value: a variable reference, a template field, a mask.
+PLACEHOLDER = re.compile(
+    r"^\$\{\{|^\$\{\w+(?:[}:?\-]|$)|^\$\(|^\$(?:env:)?(?:[A-Z_][A-Z0-9_]*|[a-z_][a-z0-9_]*)$"
+    r"|^<[^<>]*>?$|^\{\{|^\{.*\}$|^%\w+%$|^%\(\w+\)s$|^\*+$|^\*[a-z_]+$|^!(?:secret|env_var|include|vault)$"
+    r"|^\.{3,}$|^https?://[^@]*$"
+)
+# Quote, plus, quote inside a quoted "value": it is two strings being joined, not one value.
+JOINED_STRINGS = re.compile(r"[\"']\s{0,8}\+\s{0,8}[\"']")
+PLACEHOLDER_WORD = re.compile(r"example|changeme|change[_\-]me|placeholder", re.I)
+PLACEHOLDER_WORDS_ONLY = re.compile(r"[A-Za-z_\-. ]*")  # a value with a digit or other symbol is not a stand-in
 
 EMAIL = re.compile(r"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]+@(?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,}")
 NO_REPLY = re.compile(r"^(?:no-?reply@.+|.+@users\.noreply\.github\.com)$", re.I)
-EXAMPLE_DOMAIN = re.compile(r"@(?:[A-Za-z0-9\-]+\.)*example\.(?:com|org|net)$", re.I)
+# Domains reserved for documentation and tests (RFC 2606).
+EXAMPLE_DOMAIN = re.compile(r"[@.](?:example\.(?:com|org|net)|example|test|invalid)$", re.I)
 NOT_EMAIL = re.compile(r"^git@github\.com$|\.(?:png|jpe?g|svg|webp)$", re.I)  # SSH remote; icon@2x.png
 
 _USER = r"[^\\/\s\"'`<>$%{}()\[\]*?|:,;]+"
@@ -57,7 +94,8 @@ PATH_RULES: tuple[re.Pattern[str], ...] = (
 
 # --- file name rules ---------------------------------------------------------------------------------------------
 
-AUDIO_VIDEO = "wav mp3 ogg oga opus flac m4a aac amr wma weba webm mp4 mov 3gp"
+AUDIO_VIDEO = "wav mp3 ogg oga opus flac m4a aac amr wma weba webm mp4 mov 3gp avi mkv caf pcm aif aiff mid"
+DOCUMENTS = "pdf doc docx xls xlsx ppt pptx odt ods odp rtf"
 SUFFIX_RULES: dict[str, str] = {
     **dict.fromkeys([".db", ".db3", ".sqlite", ".sqlite3"], "database-file"),
     **dict.fromkeys([".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk"], "key-file"),
@@ -65,7 +103,11 @@ SUFFIX_RULES: dict[str, str] = {
         [f".{extension}" for extension in AUDIO_VIDEO.split()],
         "audio-or-video-file",
     ),
-    **dict.fromkeys([".jpg", ".jpeg", ".heic", ".heif", ".bmp", ".tif", ".tiff", ".webp", ".gif"], "photo-file"),
+    **dict.fromkeys(
+        [".jpg", ".jpeg", ".heic", ".heif", ".bmp", ".tif", ".tiff", ".webp", ".gif", ".avif"], "photo-file"
+    ),
+    **dict.fromkeys([f".{extension}" for extension in DOCUMENTS.split()], "document-file"),
+    ".log": "log-file",
     **dict.fromkeys([".npy", ".npz", ".pkl", ".pickle", ".emb"], "embedding-file"),
     **dict.fromkeys(
         [".onnx", ".pt", ".pth", ".ckpt", ".safetensors", ".gguf", ".tflite", ".h5", ".pb", ".bin"], "model-file"
@@ -73,6 +115,33 @@ SUFFIX_RULES: dict[str, str] = {
     **dict.fromkeys([".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar"], "archive-file"),
     **dict.fromkeys([".eml", ".mbox", ".ics"], "mail-or-calendar-file"),
 }
+# The only places a PNG may be. Anywhere else it may be a screenshot or a face.
+ALLOWED_PNG = re.compile(r"docs/images/[^/]+\.png|personalities/[^/]+/avatar\.png")
+# What a file is, whatever it is called: matched against its first bytes.
+MAGIC_RULES: tuple[tuple[str, re.Pattern[bytes]], ...] = tuple(
+    (rule, re.compile(pattern, re.DOTALL))
+    for rule, pattern in (
+        ("image-file", rb"\x89PNG\r\n\x1a\n"),
+        (
+            "photo-file",
+            rb"\xff\xd8\xff|GIF8[79]a|II\*\x00|MM\x00\*|RIFF.{4}WEBP|BM.{4}\x00{4}"
+            rb"|.{4}ftyp(?:heic|heix|hevc|mif1|msf1|avif|avis)",
+        ),
+        (
+            "audio-or-video-file",
+            rb"RIFF.{4}(?:WAVE|AVI )|FORM.{4}AIF[FC]|OggS\x00|fLaC\x00"
+            rb"|ID3[\x02-\x04]\x00|\xff[\xf1\xf2\xf3\xf9\xfa\xfb]"
+            rb"|.{4}ftyp|\x1a\x45\xdf\xa3|#!AMR|caff\x00\x01|MThd\x00",
+        ),
+        ("document-file", rb"%PDF-|\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1|\{\\rtf"),
+        (
+            "archive-file",
+            rb"PK(?:\x03\x04|\x05\x06)|\x1f\x8b\x08|7z\xbc\xaf\x27\x1c|Rar!\x1a\x07|\xfd7zXZ\x00"
+            rb"|BZh[1-9]1AY&SY|\x28\xb5\x2f\xfd|.{257}ustar",
+        ),
+        ("embedding-file", rb"\x93NUMPY"),
+    )
+)
 FACE_WORDS = re.compile(r"face|enrol|selfie|photo|camera|snapshot|capture", re.I)
 KEY_NAMES = re.compile(
     r"^(?:id_(?:rsa|dsa|ecdsa|ed25519)|\.netrc)$|^(?:credentials|client_secret|.*token).*\.json$", re.I
@@ -91,6 +160,8 @@ def name_rules(path: str) -> Iterator[str]:
         yield "env-file"
     if KEY_NAMES.match(name):
         yield "key-or-token-file"
+    if suffix == ".png" and not ALLOWED_PNG.fullmatch(path):
+        yield "image-file"
     if suffix == ".png" and FACE_WORDS.search(path):
         yield "face-image-file"
     if "embedding" in name and suffix in (".json", ".csv", ".txt", ".dat"):
@@ -103,21 +174,50 @@ def _email_allowed(address: str, in_content: bool) -> bool:
     return in_content and bool(EXAMPLE_DOMAIN.search(address) or NOT_EMAIL.search(address))
 
 
-def line_rules(line: str, bare: bool) -> Iterator[str]:
-    """Rules broken by one line of content. `bare` also reads unquoted assignments."""
+def _is_placeholder(value: str) -> bool:
+    if PLACEHOLDER.search(value):
+        return True
+    return bool(PLACEHOLDER_WORD.search(value) and PLACEHOLDER_WORDS_ONLY.fullmatch(value))
+
+
+def _bare_values(line: str, config: bool) -> Iterator[str]:
+    for match in BARE_ASSIGNMENT.finditer(line):
+        value = match.group("value").rstrip(",;")
+        name = line[match.start() : match.start("value")]
+        # `NAME=value` is how an environment variable is written in any file.
+        if config or (name.isupper() and name.endswith("=") and " " not in name):
+            if len(value) >= 8:
+                yield value
+        # Elsewhere it needs a letter and a digit, so that prose such as "token: required" passes.
+        elif PROSE_VALUE.match(value) and re.search(r"\d", value) and re.search(r"[A-Za-z]", value):
+            yield value
+    if docker := DOCKER_ENV.match(line):
+        yield docker.group("value")
+
+
+def line_rules(line: str, bare: bool, config: bool = False) -> Iterator[str]:
+    """Rules broken by one line of content. `bare` also reads unquoted assignments, `config` takes them as they are."""
     for rule, pattern in SECRET_RULES:
         if pattern.search(line):
             yield rule
-    values = [m.group("value") for m in QUOTED_ASSIGNMENT.finditer(line)]
+    quoted = (m.group("double") or m.group("single") for m in QUOTED_ASSIGNMENT.finditer(line))
+    # A space at either end means the "value" is the code between two strings.
+    values = [value for value in quoted if value == value.strip() and not JOINED_STRINGS.search(value)]
     if bare:
-        # A bare value needs a letter and a digit, so that prose such as "token: required" passes.
-        values += [
-            value
-            for m in BARE_ASSIGNMENT.finditer(line)
-            if re.search(r"\d", value := m.group("value")) and re.search(r"[A-Za-z]", value)
-        ]
-    if any(not PLACEHOLDER.search(value) for value in values):
+        values += _bare_values(line, config)
+    if any(not _is_placeholder(value) for value in values):
         yield "secret-assignment"
+    for match in BEARER.finditer(line):
+        value = match.group("value")
+        # Without the header name it needs a digit or a symbol, so that "bearer authentication" passes.
+        if (match.group("header") or re.search(r"[0-9+/=_~]", value)) and not _is_placeholder(value):
+            yield "bearer-token"
+            break
+    for match in URL_PASSWORD.finditer(line):
+        value = match.group("value")
+        if value not in URL_PASSWORD_WORDS and not _is_placeholder(value):
+            yield "url-password"
+            break
     if any(not _email_allowed(m.group(), in_content=True) for m in EMAIL.finditer(line)):
         yield "email-address"
     if any(pattern.search(line) for pattern in PATH_RULES):
@@ -130,10 +230,15 @@ def _decode(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def content_rules(data: bytes, bare: bool) -> Iterator[tuple[int, str]]:
-    for number, line in enumerate(_decode(data).split("\n"), start=1):
-        for rule in line_rules(line.rstrip("\r"), bare):
-            yield number, rule
+def content_rules(data: bytes, bare: bool, config: bool = False) -> Iterator[tuple[int, str]]:
+    texts = [_decode(data)]
+    if b"\x00" in data:
+        # UTF-16 or UTF-32 without a byte order mark: dropping the zero bytes leaves the ASCII text.
+        texts.append(data.replace(b"\x00", b"").decode("utf-8", errors="replace"))
+    for text in texts:
+        for number, line in enumerate(text.split("\n"), start=1):
+            for rule in line_rules(line.rstrip("\r"), bare, config):
+                yield number, rule
 
 
 def file_rules(path: str, data: bytes) -> Iterator[tuple[int | None, str]]:
@@ -142,11 +247,15 @@ def file_rules(path: str, data: bytes) -> Iterator[tuple[int | None, str]]:
         yield None, rule
     if data.startswith(b"SQLite format 3\x00"):
         yield None, "database-file"
+    kind = next((rule for rule, magic in MAGIC_RULES if magic.match(data)), None)
+    if kind and not (kind == "image-file" and ALLOWED_PNG.fullmatch(path)):
+        yield None, kind
     if len(data) > MAX_FILE_BYTES or (len(data) > MAX_BINARY_BYTES and b"\x00" in data[:8000]):
         yield None, "big-file"
     name = PurePosixPath(path).name.lower()
-    bare = PurePosixPath(name).suffix in BARE_SUFFIXES or name.startswith((".env", "dockerfile"))
-    yield from content_rules(data, bare)
+    suffix = PurePosixPath(name).suffix
+    config = suffix in CONFIG_SUFFIXES or name.startswith((".env", "dockerfile"))
+    yield from content_rules(data, config or suffix in BARE_SUFFIXES or not suffix, config)
     # The path itself is pushed too.
     for rule in line_rules(path, bare=False):
         yield None, rule
@@ -210,7 +319,7 @@ class Objects:
 
 def commits_to_check(repo: Path, everything: bool, remote: str) -> list[str]:
     # Any local branch can be pushed, checked out or not.
-    revisions = ["HEAD", "--branches", "--tags"]
+    revisions = ["HEAD", "--branches", "--tags", "--glob=refs/notes"]
     if everything:
         revisions.append("--remotes")
     else:
@@ -288,6 +397,15 @@ class Scanner:
         for path, blob in changed_files(self.repo, sha):
             self.file(sha, path, blob)
 
+    def ref_names(self, everything: bool) -> None:
+        """Branch and notes ref names are pushed too. Tag names are read with the tags."""
+        kinds = ["refs/heads", "refs/notes", *(["refs/remotes"] if everything else [])]
+        refs = git(self.repo, "for-each-ref", "--format=%(objectname) %(refname)", *kinds).decode(errors="replace")
+        for line in refs.splitlines():
+            sha, _, ref = line.partition(" ")
+            name = ref.split("/", 2)[2]
+            self.findings += [Finding(sha, "(ref name)", None, rule) for rule in line_rules(name, bare=False)]
+
     def tags(self) -> None:
         """Every annotated tag, and any tag that points straight at a file or a tree."""
         refs = git(self.repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/tags").decode()
@@ -320,7 +438,14 @@ def scan(repo: Path, everything: bool = False, remote: str = "origin") -> tuple[
         for sha in commits:
             scanner.commit(sha)
         scanner.tags()
+        scanner.ref_names(everything)
     return scanner.findings, len(commits), len(scanner.seen)
+
+
+def _printable(text: str, encoding: str | None) -> str:
+    """A file name the console cannot show is escaped, so that the findings are still listed."""
+    encoding = encoding or "utf-8"
+    return text.encode(encoding, "backslashreplace").decode(encoding)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -335,7 +460,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"secrets check could not run: {exc}", file=sys.stderr)
         return 2
     for finding in findings:
-        print(finding)
+        print(_printable(str(finding), sys.stdout.encoding))
     verdict = f"FAILED: {len(findings)} finding(s)" if findings else "passed"
     print(f"secrets check {verdict} ({commits} commits, {files} file versions)")
     return 1 if findings else 0
