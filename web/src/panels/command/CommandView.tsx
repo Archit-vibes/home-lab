@@ -6,6 +6,7 @@ const CONNECTION: Record<ConnectionState, string | null> = {
   open: null,
   connecting: "Connecting...",
   lost: "Can't reach Jarvis. Reconnecting...",
+  busy: "Jarvis is busy. Trying again in 10 seconds.",
   locked: "Locked.",
 };
 
@@ -16,6 +17,13 @@ export interface CommandViewProps {
   onAnswer: (answer: Answer) => void;
 }
 
+// An entry with no reply yet has just been sent: go to the end, however far up the list was scrolled.
+// The reversed column counts its scroll position from that end.
+const toEnd = (entry: HTMLLIElement | null) => {
+  const list = entry?.closest(".replies");
+  if (list) list.scrollTop = 0;
+};
+
 export function CommandView({ state, onDraft, onSubmit, onAnswer }: CommandViewProps) {
   const offline = state.connection !== "open";
   return (
@@ -25,7 +33,7 @@ export function CommandView({ state, onDraft, onSubmit, onAnswer }: CommandViewP
       <div className="replies">
         <ol aria-label="Replies" aria-live="polite">
           {state.entries.map((entry) => (
-            <li key={entry.id}>
+            <li key={entry.id} ref={entry.reply === null ? toEnd : undefined}>
               {entry.command && <p className="said">{entry.command}</p>}
               <p>{entry.reply ?? "..."}</p>
             </li>
