@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { authStatus } from "./api/client";
 import { lock } from "./api/lock";
 import { panels, screens, type PanelDef, type ScreenDef } from "./registry";
 
@@ -11,14 +12,24 @@ export interface AppViewProps {
   /** The id of the open screen; anything else shows the panels. */
   current?: string;
   locked?: boolean;
+  /** True when the server talks to a test service in place of the real one. */
+  testServices?: boolean;
 }
 
-export function AppView({ items = panels, views = screens, current = "", locked = false }: AppViewProps) {
+export function AppView({
+  items = panels,
+  views = screens,
+  current = "",
+  locked = false,
+  testServices = false,
+}: AppViewProps) {
+  const warning = testServices && <p role="alert">Test service: the Google account here is not a real one.</p>;
   if (locked) {
     const Unlock = views.find((view) => view.id === UNLOCK)?.component;
     return (
       <main>
         <h1>Jarvis</h1>
+        {warning}
         {Unlock ? <Unlock /> : <p>Locked.</p>}
       </main>
     );
@@ -28,6 +39,7 @@ export function AppView({ items = panels, views = screens, current = "", locked 
   return (
     <main>
       <h1>Jarvis</h1>
+      {warning}
       {menu.length > 0 && (
         <nav>
           <a href="#" aria-current={open ? undefined : "page"}>
@@ -66,5 +78,14 @@ const onHashChange = (listener: () => void) => {
 export function App() {
   const current = useSyncExternalStore(onHashChange, () => window.location.hash.slice(1));
   const locked = useSyncExternalStore(lock.subscribe, lock.get);
-  return <AppView current={current} locked={locked} />;
+  const [testServices, setTestServices] = useState(false);
+  useEffect(() => {
+    authStatus().then(
+      (status) => {
+        setTestServices(status.test_services);
+      },
+      () => undefined, // the socket shows that Jarvis cannot be reached
+    );
+  }, []);
+  return <AppView current={current} locked={locked} testServices={testServices} />;
 }

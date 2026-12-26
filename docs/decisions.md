@@ -98,6 +98,5 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | Resemblyzer `pretrained.pt` | Apache-2.0 (repo); no separate statement for the weights | https://github.com/resemble-ai/Resemblyzer | 2026-12-26 |
 | Piper `en_US-amy-medium` | Not confirmed (card says "See URL"); personal use, not redistributed | https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/amy/medium | 2026-12-26 |
 | Kokoro-82M v1.0 ONNX and voices | Apache-2.0 | https://huggingface.co/hexgrad/Kokoro-82M | 2026-12-26 |
-| InsightFace models (not used yet; D-035 to be revisited) | Non-commercial research only | https://github.com/deepinsight/insightface | 2026-12-26 |
 | YuNet `face_detection_yunet_2023mar.onnx` (face finding) | MIT | https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet | 2026-12-26 |
 | SFace `face_recognition_sface_2021dec.onnx` (face match) | Apache-2.0; training data not stated on the model page | https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface | 2026-12-26 |

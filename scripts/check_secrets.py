@@ -116,7 +116,9 @@ SUFFIX_RULES: dict[str, str] = {
     **dict.fromkeys([".eml", ".mbox", ".ics"], "mail-or-calendar-file"),
 }
 # The only places a PNG may be. Anywhere else it may be a screenshot or a face.
-ALLOWED_PNG = re.compile(r"docs/images/[^/]+\.png|personalities/[^/]+/avatar\.png")
+ALLOWED_PNG = re.compile(
+    r"docs/images/[^/]+\.png|personalities/[^/]+/avatar\.png|web/public/(?:icon|apple-touch-icon)(?:-\d{2,4})?\.png"
+)
 # What a file is, whatever it is called: matched against its first bytes.
 MAGIC_RULES: tuple[tuple[str, re.Pattern[bytes]], ...] = tuple(
     (rule, re.compile(pattern, re.DOTALL))

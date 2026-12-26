@@ -8,6 +8,9 @@ from typing import Any
 from fastapi import Request
 
 from core.context import Context
+from core.errors import ApiError
+
+__all__ = ["PRIVATE", "ApiError", "Confirmation", "Reply", "SkillError", "skill_context"]
 
 PRIVATE = "(private)"  # what history keeps of a private reply that gives no summary
 

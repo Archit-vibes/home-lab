@@ -82,11 +82,14 @@ class Matcher:
         """Why the phrase is refused, or None."""
         return phrases.validate(phrase, params, self._phrase_chars)
 
-    def similar(self, phrase: str) -> str | None:
-        """An existing phrase at or above the match cutoff, for the editor's warning."""
+    def similar(self, phrase: str, *, ignore: str | None = None) -> str | None:
+        """An existing phrase at or above the match cutoff, for the editor's warning.
+
+        `ignore`: the phrase being edited, which is not a warning against itself.
+        """
         key = phrases.parse(phrase).key or normalize(phrase)
         score, found = max(
-            ((fuzz.ratio(key, c.parsed.key), c.phrase) for c in self._commands),
+            ((fuzz.ratio(key, c.parsed.key), c.phrase) for c in self._commands if c.phrase != ignore),
             default=(0.0, None),
         )
         return found if score >= self._config.cutoff else None

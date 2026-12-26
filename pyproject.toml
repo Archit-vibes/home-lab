@@ -18,6 +18,7 @@ dependencies = [
   "rapidfuzz==4.0.1",
   "tzdata==2026.6",
   "uvicorn==0.58.0",
+  "webrtcvad-wheels==2.0.14.post1", # finds the speech in a clip (core/audio.py)
   "websockets==17.4",
 ]
 
@@ -32,7 +33,6 @@ speech = [
   "piper-tts==1.9.2",
   "resemblyzer==0.1.4",
   "torch==2.16.0",
-  "webrtcvad-wheels==2.0.14.post1",
 ]
 dev = [
   "httpx2==2.18.2", # Starlette's TestClient; the app itself uses httpx (contracts section 5)
@@ -82,5 +82,5 @@ explicit_package_bases = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["apscheduler.*"] # ships no type information
+module = ["apscheduler.*", "webrtcvad"] # ship no type information
 ignore_missing_imports = true

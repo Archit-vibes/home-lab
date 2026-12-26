@@ -39,7 +39,8 @@ requirements.lock requirements-dev.lock requirements-speech.lock
 Wave 1 creates `core/auth`, `core/voice` and `core/dashboard` with the stubs and empty routers named below, so wave 2
 never edits a shared file. Shared files (the rest of `core/`, `config/`, root files, `web/src` outside the folders above)
 and new dependencies are changed by request to the build orchestrator. Wave 1 writes `core/audio.py`; `av`, `psutil`,
-`jellyfish` and `opencv-python-headless` are runtime dependencies already, so wave 2 starts without touching them.
+`jellyfish`, `webrtcvad-wheels` and `opencv-python-headless` are runtime dependencies already, so wave 2 starts
+without touching them. Section 14 adds to this table for wave 2.
 
 ## 2. Settings, config file, `.env`
 R-014 R-027 R-074 R-085 R-087 R-128 R-132 R-153 R-162 R-200
@@ -284,7 +285,7 @@ class Suggestion: phrase: str; score: float
 @dataclass(frozen=True)
 class BadArgs:    skill: str; action: str; phrase: str; message: str    # unclear or past day or time
 def match(text: str, now: datetime) -> Match | Suggestion | BadArgs | None
-def similar(phrase: str) -> str | None        # an existing phrase at or above match.cutoff, for the editor warning
+def similar(phrase: str, *, ignore: str | None = None) -> str | None   # at or above match.cutoff; ignore = the one edited
 def validate(phrase: str, params: Sequence[str]) -> str | None   # why the phrase is refused, or None
 async def reload() -> None                    # call after writing `commands`
 ```
@@ -342,10 +343,6 @@ All under `/api`; JSON in and out unless stated. Everything else under `/` serve
 
 **Checks**, in one ASGI middleware, so no route can forget them:
 - `Host` must be the host of an allowed origin, `127.0.0.1` or `localhost`; else 403.
-- While the auth stub is in place (`core.auth.IS_STUB`): the app refuses to start if any site origin's host is not
-  `127.0.0.1` or `localhost`, and a request or handshake whose peer address is neither loopback nor the container's
-  default gateway (trusted only inside a container) gets 403 (R-203, C-07). `tests/core/test_auth_stub.py` fails once `docs/reports/wave-2/summary.md`
-  exists and the stub is still there.
 - Methods other than GET and HEAD, and the WebSocket handshake, need an `Origin` in `site_origins`; else 403 `bad_origin`.
 - Every `/api` path needs a session except the **exempt** list: `GET /api/health`, `GET /api/auth/status`,
   `POST /api/auth/face`, `POST /api/auth/pin` (all but health are unlock routes). Static files are exempt. No session:
@@ -356,9 +353,7 @@ All under `/api`; JSON in and out unless stated. Everything else under `/` serve
   (400 `bad_request`); both close the connection. Over `connections` open (8 more for loopback) a new one is closed, as is
   one whose headers take over `header_seconds`, and one whose client leaves a reply unread for `send_seconds` (cut, not
   closed, so unsent bytes cannot keep it open; a slow reader that keeps taking data is not cut, BS-33).
-- Known gap for the wave 2 unlock agent: requests that send only headers, to an unlock route (no session needed), can
-  reserve all of `open_body_bytes` for `body_seconds`, so every other request with a body gets 503. Unlock must count the
-  room per route or per session.
+- The unlock routes need no session, so their bodies are counted apart (section 14).
 - Responses refuse framing; `Cache-Control` is `no-store` under `/api`, else `no-cache`.
 - An unhandled error, HTTP or WebSocket, is caught by the middleware, logged by `SafeLogger`, not raised again, and
   answered 500 `error`. A route reads audio or image bytes from the raw body, never multipart (no temp files).
@@ -368,12 +363,11 @@ Error body: `{"error": {"code": "locked", "message": "Unlock first."}}`. Codes: 
 503.
 
 ```python
-# core/auth (wave 1 stub: authenticate always returns a local session with no expiry, safe only on 127.0.0.1)
+# core/auth (section 14 says what wave 2 changes)
 class Session: id: str; expires_at: datetime | None
 async def authenticate(token: str | None) -> Session | None    # never extends the session
 async def touch(session: Session) -> None      # restarts the idle time
 def init(state) -> None                        # state is app.state; called once at start (wave 1 stub: nothing)
-IS_STUB: bool                                  # True only for the wave 1 stub; wave 2 removes the stub
 async def verify_speaker(audio: Audio) -> bool # wave 1 stub and no voice profile: False
 router: APIRouter                              # under /api: the auth and enroll routes (stub: GET /auth/status only)
 def load_models(settings) -> tuple[SpeakerModel, FaceModel]    # wave 1 stub returns (None, None)
@@ -654,3 +648,104 @@ R-078 R-144 R-145 R-147 R-148 R-161 R-164 R-170 R-171 R-174 R-196 R-205
   then runs the two speech checks together and checks health; `--browser` also runs the browser tests, after the web build,
   on its page. Run it with the `.venv` Python.
   `python scripts/check_secrets.py` before every push.
+
+## 14. Wave 2
+R-067 to R-081 R-085 R-094 R-099 R-109 R-124 R-171 R-193 R-196
+
+### Who may change what, beyond section 1
+| Agent | Also owns in wave 2 |
+| --- | --- |
+| unlock | `core/middleware.py`; `tests/core/` and `skills/*/tests/` only where removing the stub breaks them; `tests/fakes/app.py`, `tests/fakes/faces.py`; `tests/browser/{site,serve,conftest}.py` |
+| voice | `web/src/panels/command/`, `tests/fakes/speech.py` |
+| dashboard | `web/index.html` |
+| google | `tests/fakes/google*.py`, `compose.test.yaml` (service `mock-google`), `docs/google-setup.md` |
+| smart home | `compose.yaml`, `compose.test.yaml` (simulators), `tests/fakes/wiz*.py`, `docs/home-assistant-setup.md`, `docs/research/wave-2-wiz.md` |
+
+Each screen or panel keeps its CSS in its own folder. `tests/integration/` belongs to the quality team. Anything else
+is asked of the build orchestrator. `order`: command 10, mic 15, devices 30, history 40, stats 50 (panels); notes as
+now, editor 20, history 25, devices 30, setup 60 (screens).
+
+### Models (section 9)
+- `core.models.ModelUnavailable`: a package or a model file is missing. `load_models` never raises for that: each
+  adapter loads on its first use, `load_models` tries it at start (so that the first command is not slow) and logs what
+  is unavailable. `state.models` may be None (tests): treat it as unavailable. Packages are imported inside the adapter.
+- `core.auth.load_models` makes the speaker model (Resemblyzer, weights from its wheel) and the face model;
+  `core.voice.load_models` the speech-to-text and `{"piper": …}`. Files live under `models_dir` in
+  `faster-whisper-base/`, `piper/` and `face/`. torch is held to 1 thread.
+- `models` tests are `tests/<area>/test_models_*.py`. They run in the app's image (`scripts/test_models.py`), which has
+  fetched the models into `/models`. Downloads for tests (face images, with SHA-256) go to `JARVIS_TEST_CACHE`.
+
+### Unlock
+- `authenticate` hashes the token, and returns the session only while `expires_at` is after `state.clock.utcnow()`.
+  Before `init` it returns None. `touch` sets `expires_at` to now + `session.idle_minutes` with one UPDATE that matches
+  only a live row, so it cannot revive an ended session. `init` keeps `state`.
+- Cookie `Max-Age` 86400: it outlives a closed Home Screen app; the server alone decides how long the session lives.
+- The stub, `IS_STUB`, its start-up refusal and its peer gate are removed. `core/peers.py` stays (spare connections).
+  While the app is not ready, `/api` answers 503 before any session check.
+- `GET /api/auth/status`: `{"unlocked":…,"methods":[…],"test_services":…,"clip_seconds":…}`. `unlocked` is about this
+  request's cookie. `methods` lists what can unlock now: `pin` once a PIN is set, `face` when a face of the current
+  model is stored and the model is available. With `session.ask_face_on_reload` true the reply also has
+  `"reauth_on_load": true`, and the page locks itself when it is opened.
+- `python -m core.auth.set_pin` asks twice (from stdin when it is not a terminal), refuses anything but
+  `pin.min_digits` to 32 digits, creates or migrates the database, ends all sessions. No argument carries the PIN.
+- A PIN that is not digits or too long is 400 and not counted. With no PIN set: 401 `no_match`, "No PIN is set yet…".
+  A try is counted in the transaction that tests the lock; the one that reaches `max_attempts` sets the lock and is
+  still checked. A lock that has passed starts the count again.
+- `POST /api/auth/face` with no face stored is 401 `no_match` and not counted; an unavailable model is 503; no face, two
+  faces or an unreadable image are 401 `no_match` (counted). The page sends one photo per tap, never a stream.
+- Unlock bodies: `/api/auth/face` takes `image/jpeg` up to `image_bytes`; all face bodies held together are at most
+  2 × `image_bytes`, counted apart from `open_body_bytes`. `/api/auth/pin` takes at most 1 KiB and is not counted.
+  So headers alone can never take the room of other requests; while face room is full, the PIN still works.
+- Enrolment: in memory, one per session (a new one replaces it), dropped when its session ends or after 10 minutes.
+  Every sample needs `X-Source: phone|laptop`. Over the maximum: 400. `finish` below the minimum: 400, nothing saved,
+  the samples are kept. A voice clip is usable with at least 1 s of speech (`core.audio.speech_seconds`). Face finish
+  replaces all face rows; voice finish replaces the voice rows of the sources sampled.
+- `verify_speaker` is False with no voice profile of the current `model_id` and raises `ModelUnavailable` or the model's
+  error otherwise; the caller treats any error as a failed check.
+
+### Voice
+- Missing models: `clip` raises `ClipError("bad_request", "Voice is not set up yet.")`; `speak` sends nothing.
+- A clip may run to `limits.clip_seconds` + 1 (the page stops at `clip_seconds`); longer is `too_large`.
+- No speech at all, or an empty transcript after a passed check: a result with status `rejected` and a reply asking to
+  say it again, no history row, the session not extended, a pending question kept (the status the page already treats
+  that way). No speech runs neither model.
+- Personality with an engine that is not installed (`kokoro` until wave 3): nothing is spoken. No audio cache until
+  wave 3 (R-096).
+- Page: `web/src/audio/recorder.ts` (`record(onPart)` to `{mime, stop()}`, `clipSource()`) is used by the mic panel and
+  by voice set-up; its interface stays. A clip adds its conversation entry at `clip.start`; a clip that ends in an
+  error or `rejected` puts Yes and No back. Playback stops when a new input is sent.
+
+### Google (section 11)
+- `skill.yaml` of calendar and mail require `JARVIS_GOOGLE_CLIENT_ID` and `JARVIS_GOOGLE_CLIENT_SECRET`. No token file:
+  "Google is not signed in yet: run …".
+- The mock is `tests/fakes/`, Python standard library only, so that `compose.test.yaml` can run it in a plain
+  `python:3.13.18-slim-trixie` container. The test set-up signs in without a browser against the mock only.
+
+### Home Assistant (section 11)
+- Besides the calls of section 11: `POST /api/services/homeassistant/update_entity` to refresh a state. After a turn on
+  or off the state is read back for up to 3 s before "done" is said.
+- Skill routes answer 404 and 409 with `core.skills.api.ApiError("not_found" | "conflict", message)`.
+- `GET …/devices` state is within 10 s of the device (R-122).
+
+### Dashboard
+```python
+# core/dashboard/stats.py
+@dataclass(frozen=True)
+class Usage: used_bytes: int; total_bytes: int
+@dataclass(frozen=True)
+class Stats: cpu_percent: float; memory: Usage; disk: Usage
+def read(data_dir: Path) -> Stats       # blocks for a short sample: call it off the event loop
+```
+- The editor refuses (400) what `matcher.validate` refuses, an unknown action, a phrase starting with an installed
+  personality's name or mishearing, and `yes` or `no`; a live row with the same words and placeholder places is 409
+  (the rule of `core/commands.py`). After every write it calls `matcher.reload()`.
+- Daily backups are `<data_dir>/backups/daily-YYYYMMDD-HHMMSS.db` (UTC), vacuumed after the sessions rows are removed;
+  only `daily-` files are counted and removed. A missed run is made up when the app can (`misfire_grace_time`,
+  `coalesce`).
+- The page asks for stats every 5 s and keeps the last minutes in the browser. Icons in `web/public/` are named
+  `icon-<size>.png` or `apple-touch-icon.png` (the secrets check refuses other PNGs there).
+
+### Sharing this laptop
+`python scripts/machine_lock.py --name <agent> -- <command>` is held for anything that loads a model, runs Docker or
+takes port 8000. It waits its turn, and the lock ends with its holder. A command under it may run `scripts/test_models.py`
+or take it again.

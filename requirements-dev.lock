@@ -183,6 +183,10 @@ uvicorn==0.58.0
     # via
     #   -c requirements.lock
     #   jarvis (pyproject.toml)
+webrtcvad-wheels==2.0.14.post1
+    # via
+    #   -c requirements.lock
+    #   jarvis (pyproject.toml)
 websockets==17.4
     # via
     #   -c requirements.lock

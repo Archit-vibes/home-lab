@@ -320,3 +320,7 @@ def test_an_exact_phrase_needs_no_margin_and_a_tie_runs_nothing(client: TestClie
 
 def test_private_first_words(matcher: Matcher) -> None:
     assert matcher.private_first_words == {"plan", "peek", "whisper"}
+
+
+def test_similar_can_leave_out_the_phrase_being_edited(matcher: Matcher) -> None:
+    assert matcher.similar("read my last note", ignore="read my last note") != "read my last note"

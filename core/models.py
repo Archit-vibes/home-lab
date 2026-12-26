@@ -27,6 +27,10 @@ class SpeakerModel(Protocol):
     def embed(self, audio: Audio) -> Embedding: ...
 
 
+class ModelUnavailable(Exception):
+    """The model cannot be used here: its package or its files are missing."""
+
+
 class FaceError(Exception):
     """The image holds no face, or more than one."""
 

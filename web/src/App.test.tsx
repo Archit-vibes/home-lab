@@ -37,4 +37,12 @@ describe("AppView", () => {
   it("shows the unlock screen when locked", () => {
     expect(renderToStaticMarkup(<AppView items={[panel]} views={[notes, unlock]} locked />)).toContain("enter PIN");
   });
+
+  it("warns about a test service, locked or not", () => {
+    for (const locked of [false, true]) {
+      const page = renderToStaticMarkup(<AppView items={[]} views={[unlock]} locked={locked} testServices />);
+      expect(page).toContain('role="alert"');
+    }
+    expect(renderToStaticMarkup(<AppView items={[]} views={[]} />)).not.toContain('role="alert"');
+  });
 });
