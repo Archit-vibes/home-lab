@@ -26,6 +26,9 @@ from websockets.sync.client import ClientConnection, connect
 from core.config import ROOT
 
 LAB = Path(__file__).resolve().parent / "lab"
+# On Windows the venv's python.exe only starts the real one and passes on its exit. Starting that directly, as
+# `multiprocessing` does, means the process killed and waited for is the one holding the database.
+PYTHON: str = getattr(sys, "_base_executable", sys.executable) if os.name == "nt" else sys.executable
 WAIT = 30.0  # only how long a failing test takes; nothing waits this long when it passes
 
 
@@ -111,7 +114,7 @@ class Server:
     # The process
 
     def start(self) -> Server:
-        self._launch([sys.executable, "-m", "tests.integration.serve"])
+        self._launch([PYTHON, "-m", "tests.integration.serve"])
         assert self._process is not None and self._process.stdout is not None
         line = self._process.stdout.readline().strip()  # empty when the process ended instead
         assert line, f"the server did not start:\n{self.log()}"
@@ -127,7 +130,7 @@ class Server:
             version = secrets.token_hex(8)  # tells this server from any other on the port
             options = ["--factory", "--host", "127.0.0.1", "--port", str(port), "--workers", "1", "--no-access-log"]
             self._launch(
-                [sys.executable, "-m", "uvicorn", "core.main:build_app", *options],
+                [PYTHON, "-m", "uvicorn", "core.main:build_app", *options],
                 JARVIS_SITE_ORIGIN=f"http://127.0.0.1:{port}",
                 JARVIS_VERSION=version,
             )
@@ -166,6 +169,7 @@ class Server:
             "TEST_PERSONALITIES_DIR": str(self.personalities_dir),
             "TEST_WEB_DIR": str(self.folder / "no-web"),
             "PYTHONDONTWRITEBYTECODE": "1",
+            "__PYVENV_LAUNCHER__": sys.executable,
             **extra,
         }
         with self.log_file.open("ab") as log:
@@ -207,8 +211,6 @@ class Server:
     def _forget(self) -> None:
         assert self._process is not None and self._process.stdout is not None and self._process.stdin is not None
         self._process.stdin.close()
-        # On Windows the venv's python.exe is a parent of the real one: the pipe ends when both are gone.
-        self._process.stdout.read()
         self._process.stdout.close()
         self._process = None
         self._sockets.close()

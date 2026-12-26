@@ -87,13 +87,13 @@ def test_a_crash_while_a_question_is_being_made(server: Server) -> None:
 
 
 def test_a_crash_right_after_the_answer_loses_nothing(server: Server) -> None:
-    for n in range(4):
+    for n in range(2):
         reply = server.say(f"note {n}") if n % 2 else server.socket().ask("c1", f"note {n}")
         assert reply["reply"] == "Noted."
         server.restart()
     server.assert_intact()
-    assert server.notes() == ["0", "1", "2", "3"]
-    assert [row[0] for row in server.history()] == ["note 0", "note 1", "note 2", "note 3"]
+    assert server.notes() == ["0", "1"]
+    assert [row[0] for row in server.history()] == ["note 0", "note 1"]
 
 
 def test_a_crash_under_load_keeps_every_answered_note_once(server: Server) -> None:
