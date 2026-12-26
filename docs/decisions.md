@@ -62,13 +62,17 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | D-041 | 0 | G-40 Address of the mock Google server | Test compose override / git config / `.env` | An override only the test compose file sets, with a visible warning when it is on | Real endpoints by default | quality orchestrator | top orchestrator | Easy |
 | D-042 | 0 | G-41 Shortest clip for the voice check | One minimum for everything / only for yes and no | Only for yes and no until real voices are measured; everything else relies on the score cutoff | A fixed minimum could stop a bare name from switching | quality orchestrator | top orchestrator | Easy: config |
 | D-043 | 0 | G-42 Calendar titles containing "on" or "at" | Split at the end / at the first match | Day and time come from the end of the sentence | Titles such as "lunch on the lawn" stay whole | quality orchestrator | top orchestrator | Easy |
+| D-044 | 0 | The contract compared personality names by spelling only, so "Yuki" and "Yookey" would both load | Spelling only / spelling and sound | Spelling and sound: refuse when either is too alike | The prompt says names that sound too alike are refused, and D-022 already decided it | top orchestrator, from the contract review | top orchestrator | Easy: one check |
+| D-045 | 0 | Python version, memory split and Host header check in the contract | As proposed / other values | Python 3.13; 3 GB for Jarvis and 1 GB for Home Assistant on the same 4 cores; requests with an unknown Host are refused | Fits the limits; both memory figures must be measured in wave 2 | build orchestrator | top orchestrator | Easy: compose and config |
 
 ## Still open
 
 | Item | Needs | When |
 | --- | --- | --- |
 | G-20 Pass level for real voice, face and name tests. Working value: 9 of 10 for Archit, 0 of 10 for others | Archit's confirmation | Before the tests with real people |
-| G-25 Google sign-in may expire after 7 days while the app is in testing mode | Check of current Google docs, then Archit's choice | Before real Google access |
+| G-25 Google sign-in. Checked: 7 days in testing mode, no such limit in Google's new Personal mode | Archit's choice. Recommended: a new project in Personal mode, which cannot be converted later | Before real Google access |
+| D-035 Face model. Checked: InsightFace's models are for non-commercial research only | Archit's choice, because the design doc names InsightFace. Recommended: OpenCV YuNet and SFace, both openly licensed | Before the wave 2 unlock work |
+| R-125 Newer WiZ firmware may refuse commands from Home Assistant | Archit should know before buying | Before buying |
 
 ## Model licences
 

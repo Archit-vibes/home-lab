@@ -2,11 +2,11 @@
 
 Read this first after a restart.
 
-- **Wave:** 0, requirements and shared contracts
-- **Now:** requirements approved (R-001 to R-206). Build orchestrator is writing `docs/contracts.md`, the repo skeleton and the secrets check.
+- **Wave:** 1, core, skill loader, matcher, notes and basic page
+- **Now:** build orchestrator is building wave 1. Quality orchestrator is checking the wave 0 requirements and the contracts. Wave 0 gets its tag after that check.
 - **Open bugs:** none, nothing is built yet
-- **Waiting for Archit:** nothing blocking. G-20 (pass level for real voice, face and name tests) and G-25 (Google sign-in lifetime) are asked before the real tests. The repo is public by their choice (D-001).
-- **Next step:** top orchestrator reviews the contracts, runs the secrets check, pushes and tags wave 0, then starts wave 1
+- **Waiting for Archit:** face model choice (D-035), needed before the wave 2 unlock work. Later: Google project mode (G-25), pass levels (G-20). The repo is public by their choice (D-001).
+- **Next step:** quality pass on wave 1, fix loop, then wave 2
 
 ## Machine notes
 
