@@ -59,6 +59,7 @@ def test_speech_to_text_is_loaded_and_asked_as_configured(tmp_path: Path, whispe
     ]
     first, second = whisper.asked
     assert first["beam_size"] == 1 and first["language"] == "en" and first["hotwords"] == "Jarvis, Yuki"
+    assert first["vad_filter"] is True
     assert second["hotwords"] is None
 
 

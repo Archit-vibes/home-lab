@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-# About 16 seconds of speech, or 700 KB of WAV: a longer piece would hold up a slow phone's connection.
+# Roughly 16 seconds of speech, 700 KB of WAV: a longer piece would hold up a slow phone's connection.
 MAX_CHARS = 250
 _END = re.compile(r"(?<=[.!?\u2026])[\"'\u201d\u2019)]*\s+|\n+")
 _HAS_SOUND = re.compile(r"\w")

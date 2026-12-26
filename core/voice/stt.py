@@ -53,5 +53,7 @@ class FasterWhisper:
             beam_size=self._config.beam_size,
             hotwords=", ".join(hints) or None,
             condition_on_previous_text=False,
+            # Drops what is not speech before Whisper sees it: on noise it makes words up from the hints (R-099).
+            vad_filter=True,
         )
         return "".join(segment.text for segment in segments).strip()
