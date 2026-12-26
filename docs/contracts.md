@@ -1,7 +1,7 @@
 # Jarvis contracts
 
 Owner: build orchestrator. Ask before changing anything here. `R-nnn` beside a heading are the requirements that constrain it.
-Python signatures are the contract; bodies are the builder's choice. Times stored or sent are UTC ISO 8601 ending in `Z`.
+Python signatures are the contract; bodies are the builder's choice. Times stored or sent are UTC in whole seconds, `YYYY-MM-DDTHH:MM:SSZ`, so text order is time order.
 
 **Open, sent up:** the face library (D-035). InsightFace models are licensed for non-commercial research only
 ([research](research/wave-0.md)). Recommended: OpenCV YuNet + SFace. Nothing below depends on the choice except `face.cutoff`.
@@ -93,11 +93,17 @@ Set by the image or a test compose file only, never in `.env`: `JARVIS_DATA_DIR`
 `JARVIS_GOOGLE_BASE_URL` (mock Google; only `compose.test.yaml`; when set it is logged at start and `test_services` is
 true in `/api/auth/status`; D-041). No setting or variable selects a fake model.
 
+Bounds, checked at start: every count, size and time is above zero; `pin.min_digits` >= 6, `pin.max_attempts` 1-10,
+`pin.lock_minutes` >= 1; cutoffs stay inside their range and `match.suggest_cutoff` <= `match.cutoff`. A site origin is
+`http(s)://host[:port]` only (no user, path, query or `*`), lowercased and without the default port. `backup.hour` is in
+the config time zone.
+
 ## 3. Database
 R-010 R-011 R-020 R-023 R-135 R-138 R-197
 
 One file, `<data_dir>/jarvis.db`, WAL, `busy_timeout` 5000, foreign keys on. One `aiosqlite` connection behind one
-`asyncio.Lock`, so writes never collide. Values are always bound as parameters.
+`asyncio.Lock`, so writes never collide. Values are always bound as parameters. Inside a
+transaction use only the `Transaction`: calling the `Database` there raises instead of hanging.
 
 ```python
 class Database:
@@ -108,23 +114,26 @@ class Database:
 ```
 
 **Migrations:** `core/db/migrations/NNNN_text.sql` and `skills/<name>/migrations/NNNN_text.sql`, applied in number order at
-start, each in one transaction, recorded in `schema_migrations(owner TEXT, version INTEGER, applied_at TEXT,
+start, each in one transaction (explicit `BEGIN`, one `execute` per statement, never `executescript`), recorded in `schema_migrations(owner TEXT, version INTEGER, applied_at TEXT,
 PRIMARY KEY(owner, version))` (`owner` is `core` or the skill name). A shipped file is never edited. A skill creates and
 alters only its own tables. If the database holds a version that an installed owner's code does not have, that owner fails:
-core refuses to start, a skill is skipped. A removed skill's tables stay.
+core refuses to start, a skill is skipped. A removed skill's tables stay. Health is 503 while an installed skill's
+migration has failed, so a deploy rolls back; the app and the other skills still run.
 
 **Rollback (R-197):** `deploy.sh` backs up and records `schema_migrations` before updating. If the health check fails it
-checks out the old version and, if the recorded rows changed, restores that backup before starting it.
+checks out the old version and, if the recorded rows changed, restores that backup before starting it. To restore: stop
+the app, delete `jarvis.db-wal` and `jarvis.db-shm`, then copy the backup over `jarvis.db`.
 
 | Table | Columns |
 | --- | --- |
-| `commands` | `id` INTEGER PK, `phrase` TEXT, `phrase_key` TEXT (normalised; unique among rows not deleted), `skill` TEXT, `action` TEXT, `args` TEXT JSON `'{}'`, `enabled` INTEGER 1, `seed_key` TEXT UNIQUE NULL (`skill.action:original phrase_key`), `deleted` INTEGER 0 |
+| `commands` | `id` INTEGER PK, `phrase` TEXT, `phrase_key` TEXT (normalised, keeping `{placeholders}`; unique among rows not deleted), `skill` TEXT, `action` TEXT, `args` TEXT JSON `'{}'`, `enabled` INTEGER 1, `seed_key` TEXT UNIQUE NULL (`skill.action:original phrase_key`), `deleted` INTEGER 0 |
 | `profiles` | `id` INTEGER PK, `kind` TEXT `face`\|`voice`, `embedding` BLOB (float32 little-endian), `model` TEXT, `source` TEXT `phone`\|`laptop`\|NULL, `created_at` |
 | `sessions` | `id` TEXT PK (SHA-256 of the cookie token), `device` TEXT, `created_at`, `expires_at` |
 | `history` | `id` INTEGER PK, `heard_text` TEXT NULL, `action` TEXT NULL (`notes.add`), `result` TEXT, `status` TEXT (section 7), `source` TEXT `typed`\|`voice`\|`event`, `created_at` |
-| `settings` | `key` TEXT PK, `value` TEXT. Keys: `active_personality`, `known_personalities`, `pin_hash`, `pin_failed`, `pin_locked_until` |
+| `settings` | `key` TEXT PK, `value` TEXT. Keys: `active_personality`, `known_personalities`, `pin_hash`, `pin_failed`, `pin_locked_until`, `face_failed`, `face_locked_until`, `backup_last` |
 
-Built-in phrases are inserted only when their `seed_key` is absent. Editing keeps `seed_key`; deleting a built-in sets
+Built-in phrases are inserted only when their `seed_key` is absent. If the user's own phrase already has the same
+`phrase_key`, the user's row wins and the built-in is skipped and logged. Editing keeps `seed_key`; deleting a built-in sets
 `deleted=1` (other rows are removed).
 
 ## 4. Skills
@@ -141,7 +150,7 @@ actions:
     confirm: false                # default false
     private: false                # default false
 events:                           # default []
-  - {name: tick, every_seconds: 30}     # or {name: brief, cron: "0 8 * * *"} (config time zone)
+  - {name: tick, every_seconds: 30}     # or {name: brief, cron: "0 8 * * *"} (config time zone); private: false
 ```
 
 Placeholders and the Python type passed: `text`, `name`, `event` are `str`; `day` is `datetime.date`; `time` is
@@ -171,7 +180,10 @@ async def fixed_lines(ctx: Context) -> list[str]                       # optiona
 - **Errors:** raise `SkillError` for a plain-words failure (validation in `confirm_<action>` too: nothing is then pending).
   Any other exception becomes "Something went wrong with the <skill> skill." and status `error`.
 - **Private (D-006):** for `private: true`, history stores the phrase template as `heard_text` and `summary` (or
-  `"(private)"`) as `result`, including failures and confirmations. Its audio is never written to disk.
+  `"(private)"`) as `result`, including failures and confirmations. Its audio is never written to disk. The same holds
+  for a `Suggestion` or `BadArgs` pointing at a private action, and for an event with `private: true` (`heard_text`
+  NULL). Unclear input (`unknown`, or a suggestion) whose first word is the first word of a private action's phrase
+  stores no heard words; other unclear input keeps them, because history shows it (R-108).
 - **Not set up:** a missing `requires` entry keeps the skill loaded; its actions answer "<skill> is not set up yet:
   <names> missing." with status `error`.
 - **Broken or removed:** a folder with bad YAML, a missing function, a failed import, a failed migration or a duplicate
@@ -213,7 +225,8 @@ class SafeLogger:
 written only for the keys `skill action folder personality status code error_type` and only if it matches
 `^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`, else `<redacted>`. `exception` writes the type and `file:line` frames, never the message.
 Nothing else in the app logs through `print` or `logging` directly; third-party loggers are set to WARNING and the uvicorn
-access log is off.
+access log is off. Records from uvicorn, asyncio, APScheduler and other libraries keep only logger, `module:line` and
+error type, never a message or exception text.
 
 **Registries**, built at start by wave 1 and handed to routes on `app.state`:
 
@@ -242,12 +255,13 @@ def read(data_dir: Path) -> Stats                  # cpu_percent, memory and dis
 ## 6. Names, matching and confirmation
 R-014 R-015 R-016 R-017 R-018 R-021 R-039 R-043 R-044 R-045 R-046 R-047 R-051 R-052 R-056 R-057 R-058 R-059 R-060 R-061 R-062 R-185 R-186 R-187 R-188 R-189 R-190 R-199
 
-**Normalising** (`core.text.normalize(s) -> str`): casefold, `’` to `'`, `what is` to `what's`, drop punctuation except `'`
-inside a word, collapse spaces. Used for fixed words and names only. Free text is cut from the original: typed input loses
+**Normalising** (`core.text.normalize(s) -> str`): casefold, `’` to `'`, `what is` to `what's`, punctuation other than `'`
+inside a word separates words (`Jarvis,note` is two), collapse spaces. Punctuation between fixed words and free text is
+not part of the text. Used for fixed words and names only. Free text is cut from the original: typed input loses
 outer spaces; speech also loses one final full stop (D-017).
 
-**Wake name:** the input starts with a personality's `name` or `also_heard_as` entry, equal after normalising (no fuzzy
-match). The name and the punctuation after it are removed. Spoken input without one runs nothing and asks for a name
+**Wake name:** the input starts with the whole words of a personality's `name` or `also_heard_as` entry, equal after
+normalising (no fuzzy match); the longest entry wins. The name and the punctuation after it are removed. Spoken input without one runs nothing and asks for a name
 (except yes or no to a pending question). Typed input without one goes to the active personality. A name switches and stays
 (voice: only after the voice check passes), also when the rest is unclear; a name alone replies with a greeting.
 
@@ -268,20 +282,24 @@ async def reload() -> None                    # call after writing `commands`
 ```
 
 The score (0-100, `rapidfuzz.fuzz.ratio`) compares a phrase's fixed words with the input words in the same places;
-placeholders take the rest. A fixed word of three letters or fewer must match exactly. All fixed words exact beats any
-fuzzy score; then more fixed words wins. `Match` needs score >= `cutoff` and a lead of `margin` over the best other action
-or arguments; otherwise `Suggestion` if >= `suggest_cutoff`, else None.
+placeholders take the rest. A fixed word of three letters or fewer must match exactly, and so must the only fixed word
+of a phrase with placeholders. Input with words that no fixed word or placeholder takes is never a `Match`. All fixed
+words exact beats any fuzzy score; then more fixed words wins. `Match` needs score >= `cutoff` and, unless it is exact, a
+lead of `margin` over the best other action or arguments; otherwise `Suggestion` if >= `suggest_cutoff`, else None.
 
 **Day and time** (`core/matcher/daytime.py`), split at the last valid `on {day} at {time}`; `on` may be left out before
 `today` or `tomorrow`. Days: today, tomorrow, a weekday (next one; today only if the time is ahead), `5 March`, `March 5`
-(next occurrence). Times: `5 pm`, `5:30 pm`, `17:00`, `noon`, `midnight`, with `p.m.` and number words (`five thirty pm`).
+(today if the time is still ahead, else next year; `29 February` only in leap years). Times: `5 pm`, `5:30 pm`, `17:00`, `noon`, `midnight`, with `p.m.` and number words (`five thirty pm`).
 No am or pm asks for it; an impossible date or a past time is refused (D-015).
 
 **Pipeline** (`core/pipeline.py`), used by every input path:
 
 ```python
 async def run_text(text: str, *, source: Literal["typed","voice"], session: Session,
-                   clip_seconds: float | None = None) -> CommandResult
+                   speech_seconds: float | None = None, recorded_at: datetime | None = None) -> CommandResult
+# speech_seconds: duration of detected speech, without silence. recorded_at: when recording began (clip.start).
+async def short_reply(speech_seconds: float, *, session: Session) -> CommandResult | None
+# The tap-or-say-more reply while a question is pending and the speech is too short, else None.
 async def answer(confirm_id: str, yes: bool, *, session: Session) -> CommandResult    # the Yes and No buttons
 async def record_rejected(session: Session) -> CommandResult    # history: heard_text NULL, result "rejected" (D-007)
 
@@ -295,9 +313,12 @@ class CommandResult:                 # JSON in section 7; `fixed` is not sent
 A command runs in its own task, so a dropped connection neither cancels nor repeats it.
 
 **Confirmation:** one per session, in memory only: `id` (random), skill, action, args, expires after
-`confirm.expires_seconds`. Input `yes` or `no` (name optional) answers it. Any other input cancels it and is handled
-normally. A spoken `yes` with `clip_seconds` under `voice_check.confirm_min_seconds` saves nothing, keeps it pending and
-asks for a tap or a longer answer (D-008). With nothing pending, `yes` says there is nothing to confirm.
+`confirm.expires_seconds`. Input `yes` or `no` (name optional) answers it. Any other input, with or without a name,
+cancels it and is handled normally. A newer input also voids a question that an older, slower command has yet to ask.
+"Yes" removes the pending question before the action runs, so it runs once. A spoken `yes` counts only for a question
+created before `recorded_at`. A spoken `yes` with `speech_seconds` under `voice_check.confirm_min_seconds` saves nothing,
+keeps the question and asks for a tap or a longer answer (D-008); while a question is pending, a too-short clip gets that
+reply whatever the voice check says (`short_reply`). With nothing pending, `yes` says there is nothing to confirm.
 
 ## 7. HTTP API
 R-068 R-069 R-074 R-075 R-079 R-108 R-109 R-132 R-170 R-191 R-192 R-194
@@ -312,12 +333,16 @@ All under `/api`; JSON in and out unless stated. Everything else under `/` serve
   exists and the stub is still there.
 - Methods other than GET and HEAD, and the WebSocket handshake, need an `Origin` in `site_origins`; else 403 `bad_origin`.
 - Every `/api` path needs a session except the **exempt** list: `GET /api/health`, `GET /api/auth/status`,
-  `POST /api/auth/face`, `POST /api/auth/pin`. Static files are exempt. No session: 401 `locked`.
-- Bodies over their limit: 413. The limit is `clip_bytes` for `audio/*`, `image_bytes` for `image/*`, else 64 KiB.
-  Text over `text_chars` is also 413. An unhandled error is logged by `SafeLogger` and answered 500 `error`. A route reads audio or image bytes from the raw body, never multipart (no temp files).
+  `POST /api/auth/face`, `POST /api/auth/pin` (all but health are unlock routes). Static files are exempt. No session:
+  401 `locked`.
+- Bodies over their limit: 413, counted while streaming, also without `Content-Length`, before parsing. The limit is `clip_bytes` for `audio/*`, `image_bytes` for `image/*`, else 64 KiB.
+  Text over `text_chars` is also 413.
+- An unhandled error, HTTP or WebSocket, is caught by the middleware, logged by `SafeLogger`, not raised again, and
+  answered 500 `error`. A route reads audio or image bytes from the raw body, never multipart (no temp files).
 
 Error body: `{"error": {"code": "locked", "message": "Unlock first."}}`. Codes: `bad_request` 400, `locked` and `no_match`
-401, `bad_origin` 403, `not_found` 404, `conflict` 409, `too_large` 413, `pin_locked` 429, `unavailable` 503.
+401, `bad_origin` 403, `not_found` 404, `conflict` 409, `too_large` 413, `pin_locked` 429, `error` 500, `unavailable`
+503.
 
 ```python
 # core/auth (wave 1 stub: authenticate always returns a local session with no expiry, safe only on 127.0.0.1)
@@ -348,9 +373,9 @@ GETs, pings and rejected clips never do (D-010). The session lives across reload
 | Route (S = session) | Request | 200 response |
 | --- | --- | --- |
 | `GET /api/health` | | `{"status":"ok","version":"<git sha or dev>"}`; 503 `{"status":"error","version":…}` unless the database reads and skills have loaded |
-| `GET /api/auth/status` | | `{"unlocked":true,"methods":["face","pin"],"test_services":false}` |
+| `GET /api/auth/status` | | `{"unlocked":true,"methods":["face","pin"],"test_services":false,"clip_seconds":30}` |
 | `POST /api/auth/pin` | `{"pin":"123456"}` | `{"unlocked":true}` + cookie; 401 `no_match`; 429 `pin_locked` |
-| `POST /api/auth/face` | body `image/jpeg` | the same; 401 `no_match` |
+| `POST /api/auth/face` | body `image/jpeg` | the same; 401 `no_match`; 429 `pin_locked` |
 | S `POST /api/auth/lock` | | `{"unlocked":false}` |
 | S `POST /api/command` | `{"text":"note x"}` | `CommandResult` |
 | S `POST /api/confirm` | `{"id":"…","answer":"yes"}` | `CommandResult`; 404 if expired or another session's |
@@ -360,19 +385,25 @@ GETs, pings and rejected clips never do (D-010). The session lives across reload
 | S `POST /api/commands` | `{"phrase":"jot {text}","skill":"notes","action":"add"}` | `{"item":{…},"warning":null\|"Close to \"…\""}`; 400 invalid; 409 duplicate |
 | S `PATCH /api/commands/{id}` | `{"phrase":"…"}` and/or `{"enabled":false}` | same as POST |
 | S `DELETE /api/commands/{id}` | | `{"deleted":true}` |
-| S `GET /api/stats` | | `{"cpu_percent":12.5,"memory":{"used_bytes":1,"total_bytes":2},"disk":{"used_bytes":1,"total_bytes":2}}` host CPU and memory, disk of `data_dir` |
+| S `GET /api/stats` | | `{"cpu_percent":12.5,"memory":{"used_bytes":1,"total_bytes":2},"disk":{"used_bytes":1,"total_bytes":2},"backup":{"at":"…Z","ok":true}}` (`backup` null before the first) host CPU and memory, disk of `data_dir` |
 | S `GET /api/personalities` | | `{"active":"jarvis","items":[{"id":"jarvis","name":"Jarvis","theme":"blue","voice_engine":"piper"}]}` |
 | S `PUT /api/personalities/active` | `{"id":"yuki"}` | `{"active":"yuki"}` |
 | S `GET /api/personalities/{id}/avatar` | | `image/png` |
-| S `POST /api/enroll` | `{"kind":"face"}` or `"voice"` | `{"id":"…","min":5,"max":10}` |
+| S `POST /api/enroll` | `{"kind":"face","pin":"123456"}` or `"voice"` | `{"id":"…","min":5,"max":10}`; 401 `no_match`; 429 `pin_locked` |
 | S `POST /api/enroll/{id}/sample` | body `image/jpeg` or audio; header `X-Source: phone\|laptop` | `{"count":1}`; 400 no face, two faces, unusable clip |
-| S `POST /api/enroll/{id}/finish` | | `{"saved":7}`; 400 below `min` (nothing saved). Replaces that kind's profiles |
+| S `POST /api/enroll/{id}/finish` | | `{"saved":7}`; 400 below `min` (nothing saved). Face replaces all face profiles; voice replaces only those of the sources sampled |
 | S `DELETE /api/enroll/{id}` | | `{"deleted":true}` |
 | S `GET /api/enroll/voice/prompts` | | `{"prompts":["Jarvis, what time is it"],"saved":{"phone":0,"laptop":0}}` |
 
-Enrolment keeps only embeddings, in memory until `finish`; each sample's bytes are dropped once embedded. A first
-enrolment therefore needs a PIN session, and the PIN is set from the terminal: `python -m core.auth.set_pin` (typed at a
-prompt); `python -m core.auth.clear_lock` (D-009, D-012). The PIN hash is scrypt with a random salt.
+Enrolment keeps only embeddings, in memory until `finish`; each sample's bytes are dropped once embedded. Starting one
+needs the PIN as well as a session, and it belongs to that session (D-046). The PIN is set from the terminal:
+`python -m core.auth.set_pin` (typed at a prompt), which also deletes all sessions; `python -m core.auth.clear_lock`
+clears both locks (D-009, D-012). `POST /api/auth/lock` ends the session now (D-049).
+
+**Secrets and limits:** the PIN hash is scrypt `n=2^15, r=8, p=1`, `maxmem` 64 MB, 16-byte random salt, compared in
+constant time; a session token is 32 random bytes. A PIN or face try is counted and the lock tested in one transaction
+before the hashing or matching, one PIN check and one face request at a time, and success resets the count. Failed face
+tries lock like PIN tries, with their own counter, so the PIN still works (D-047).
 
 **Who builds which route:** wave 1 builds health, the stub's auth status, command, confirm and the three personality
 routes. History, actions, commands and stats are on `core.dashboard.router` (under `/api`, empty in wave 1) and enroll,
@@ -390,7 +421,8 @@ Smart home routes (skill router): `GET /api/skills/smarthome/devices` returns
 ## 8. WebSocket
 R-086 R-094 R-095 R-097 R-098 R-100 R-132 R-134 R-137 R-191
 
-`/api/ws`, checked like HTTP at the handshake (refused: close 4401 locked, 4403 origin). Text frames are JSON with `type`;
+`/api/ws`, checked like HTTP at the handshake (refused: accept, then close 4401 locked or 4403 origin, reading and
+sending nothing else; a close before accept reaches a browser only as HTTP 403). Text frames are JSON with `type`;
 audio is binary. `id` is chosen by the client (at most 64 characters) and echoed.
 
 | Client sends | |
@@ -404,7 +436,7 @@ audio is binary. `id` is chosen by the client (at most 64 characters) and echoed
 | Server sends | |
 | --- | --- |
 | `{"type":"result","id":"c1", …CommandResult}` | always before any audio |
-| `{"type":"audio","id":"c1","seq":0,"filler":false,"mime":"audio/wav"}` then one binary frame | one per sentence, in order; `filler` is the "Let me check" line |
+| `{"type":"audio","id":"c1","seq":0,"filler":false,"mime":"audio/wav"}` then one binary frame | one per sentence, in order; `filler` is the "Let me check" line. Header and frame go under one send lock |
 | `{"type":"audio.end","id":"c1","ok":true}` | `ok:false`: synthesis failed, the text stands |
 | `{"type":"error","id":"c2","code":"too_large","message":"…"}` | `bad_request` or `too_large`; the socket stays open |
 | `{"type":"locked"}` then close 4401 | sent at `expires_at`; after it nothing else is sent |
@@ -421,16 +453,17 @@ def load_models(settings) -> tuple[SpeechToText, Mapping[str, Synthesiser]]   # 
 def create_gateway(state) -> VoiceGateway     # state is app.state
 class ClipError(Exception): code: str         # "bad_request" | "too_large"
 class VoiceGateway:
-    async def clip(self, data: bytes, mime: str, session: Session) -> CommandResult
+    async def clip(self, data: bytes, mime: str, session: Session, recorded_at: datetime) -> CommandResult
     async def speak(self, result: CommandResult, send: SendAudio) -> None
 SendAudio = Callable[[int, bool, bytes], Awaitable[None]]     # seq, filler, wav
 ```
 
 `core/ws.py` owns framing and limits. `core/audio.py` has `decode(data: bytes, mime: str) -> Audio` (in memory, 16 kHz
-mono), used by voice and enrolment. `clip` decodes, rejects over `clip_seconds`, runs `core.auth.verify_speaker`
+mono), used by voice and enrolment. `clip` decodes, stops decoding and rejects past `limits.clip_seconds`, runs `core.auth.verify_speaker`
 and speech to text at the same time, and calls the pipeline only after the check passed. A check that fails, errors
 or passes `timeout_s` runs nothing ("Sorry, I only listen to Archit."); with no voice profile spoken commands run nothing.
-An empty or silent clip asks for a repeat. No transcript of a rejected clip is kept or sent.
+An empty or silent clip asks for a repeat. `clip` passes the duration of detected
+speech as `speech_seconds` and calls `short_reply` before acting on a failed check. No transcript of a rejected clip is kept or sent.
 
 ## 9. Model interfaces
 R-059 R-077 R-078 R-087 R-088 R-089 R-149 R-161 R-184 R-193
@@ -458,7 +491,7 @@ executor per model (speech to text and the voice check can overlap). Voice score
 voice embeddings; face score is the highest cosine against any stored face; pass at the config cutoff. Profiles whose
 `model` differs from `model_id` are ignored (enrol again). Model files live in `models_dir` (a volume), fetched by
 `python -m core.voice.fetch` and `python -m core.auth.fetch` from pinned URLs and checked by SHA-256; after that, voice and unlock need no network. No audio or image is written
-to disk at any point.
+to disk at any point. An image over 12 megapixels is refused from its header, before it is decoded.
 
 ## 10. Personalities and audio cache
 R-047 R-048 R-049 R-050 R-053 R-054 R-060 R-062 R-064 R-096 R-097
@@ -500,18 +533,25 @@ R-112 R-113 R-114 R-115 R-120 R-123 R-129 R-130 R-131 R-133 R-136 R-204 R-205
 **Google** (REST through `ctx.http`, no client library). Scopes exactly
 `https://www.googleapis.com/auth/calendar.events` and `…/gmail.metadata`. Sign-in:
 `python -m integrations.google.signin` (desktop client, loopback redirect on `127.0.0.1:8765`, PKCE). Token file
-`<data_dir>/google_token.json`, mode 0600, never in backups. `invalid_grant` gives "Sign in to Google again: run …".
+`<data_dir>/google_token.json`, mode 0600, never in backups. `invalid_grant` gives "Sign in to Google again: run …". An
+expired access token is refreshed and the call retried once; `invalid_client`, or a 401 from Home Assistant, says sign-in
+failed. In the container: `docker compose run --rm -p 127.0.0.1:8765:8765 jarvis python -m integrations.google.signin`;
+the listener binds `0.0.0.0` inside the container and only there.
 `JARVIS_GOOGLE_BASE_URL` replaces the scheme and host of every Google URL.
 
 - Mail: total from `GET /gmail/v1/users/me/labels/INBOX` (`messagesUnread`); ids from `GET …/messages?labelIds=INBOX&labelIds=UNREAD&maxResults=5`
   (never `q`); each with `format=metadata&metadataHeaders=From&metadataHeaders=Subject`; newest first by `internalDate`.
 - Calendar: `GET /calendar/v3/calendars/{id}/events` (`singleEvents=true`, `orderBy=startTime`, local day bounds) and
-  `POST` to the same path only. The event `id` is the hex SHA-256 of `title|start` (so a retry cannot duplicate it, D-030);
-  on 409 read that event: saved if not `cancelled`, else insert with a random id. A lost reply says it could not confirm.
+  `POST` to the same path only. "Today" and "tomorrow" keep only events that start on that day (all-day: that cover it).
+  The event `id` is the hex SHA-256 of `title|start` (so a retry cannot duplicate it, D-030). On 409 read that event: it
+  counts as saved only if not `cancelled` and title and start are equal; otherwise insert with the SHA-256 of
+  `title|start|n`, n = 1, 2, …, under the same rule. A lost reply says it could not confirm. The confirmation question
+  states the title, date, time, the 60-minute length and the main calendar (D-016).
 
 **Home Assistant:** REST at `skills.smarthome.url` with `JARVIS_HA_TOKEN`: `GET /api/states`,
 `POST /api/services/{light|switch|fan}/{turn_on|turn_off}`; after a call, read the state back before saying it is done;
-`unavailable` is offline. Device names match exactly after normalising and dropping a leading "the" (D-037). Bridge
+`unavailable` is offline. Device names match exactly after normalising and dropping a leading "the" (D-037);
+otherwise nothing runs and the reply names the closest linked name. Bridge
 network, port `127.0.0.1:8123`, devices added by IP, tested with push on and off (D-033).
 
 Outside text (titles, subjects, senders) is only ever data: it never goes back into the pipeline.
@@ -536,14 +576,21 @@ types in `api.ts` inside its folder. On 401 or `locked` the client shows the scr
 ## 13. Process, resources, health, tests
 R-078 R-144 R-145 R-147 R-148 R-161 R-164 R-170 R-171 R-174 R-196 R-205
 
-- One container `jarvis`: one uvicorn process (no extra workers), port 8000 published as `127.0.0.1:8000`, non-root,
-  volumes `jarvis-data:/data` and `jarvis-models:/models`, `mem_limit: 3g`, `cpuset: "0-3"`, restart `unless-stopped`.
+- One container `jarvis`: one uvicorn process (no extra workers, no access log), port 8000 published as `127.0.0.1:8000`,
+  non-root, volumes `jarvis-data:/data` and `jarvis-models:/models`, and `./config`, `./skills`, `./personalities` mounted
+  read-only, so a change there needs only a restart. `mem_limit: 3g`, `cpuset: "0-3"`, restart `unless-stopped`,
+  `cap_drop: [ALL]`, `no-new-privileges`, a `pids_limit` and rotated logs. `.dockerignore` keeps keys, tokens, `.env` files
+  and databases out of the image.
+- Deployment requires Docker Engine 28 or later (older ones let LAN hosts reach ports published on 127.0.0.1);
+  `deploy.sh` checks it.
 - `homeassistant` (added in wave 2 under compose profile `smarthome`): `mem_limit: 1g`, `cpuset: "0-3"`. Together 4 cores
   and 4 GiB (D-032). Test simulators and mocks live only in `compose.test.yaml` and do not count.
 - Only CPU packages (torch from the CPU index); `ORT_DISABLE_TELEMETRY=1`. Blocking work never runs on the event loop.
 - Compose health check calls `GET /api/health`.
 - Daily backup: an APScheduler job at `backup.hour` uses SQLite's backup API into `<data_dir>/backups/`, keeps `backup.keep`,
-  logs failures and shows the last result on the dashboard. `python -m core.dashboard.backup` runs it by hand.
+  logs failures and stores the last result in `backup_last` for the dashboard. `python -m core.dashboard.backup` runs it
+  by hand. A backup file is mode 0600 and has no `sessions` rows; the copy that leaves the machine is encrypted (built in
+  wave 4, D-048). Pre-deploy backups rotate apart from the daily ones.
 - Python 3.13, every version pinned (`requirements.lock`); image tags fixed.
 - pytest markers: `models` (loads real models) and `docker` (needs Docker); both are excluded by default and run alone.
   `python scripts/check.py` runs lint, types, tests and web checks in parallel; `--docker` builds the image beside them,
