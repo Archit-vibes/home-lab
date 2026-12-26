@@ -64,7 +64,7 @@ timezone: Asia/Kolkata
 session: {idle_minutes: 20, ask_face_on_reload: false}
 pin: {min_digits: 6, max_attempts: 5, lock_minutes: 15}
 limits: {text_chars: 2000, phrase_chars: 200, clip_seconds: 30, clip_bytes: 5242880, image_bytes: 2097152,
-  connections: 96, header_seconds: 10, body_seconds: 60, open_body_bytes: 33554432, sockets: 64, open_clips: 4,
+  connections: 96, header_seconds: 10, body_seconds: 60, send_seconds: 60, open_body_bytes: 33554432, sockets: 64, open_clips: 4,
   clip_open_seconds: 90, pending_commands: 256}   # what clients may hold at once (BS-25)
 match: {cutoff: 85, margin: 5, suggest_cutoff: 60}
 confirm: {expires_seconds: 60}
@@ -134,7 +134,8 @@ the app, delete `jarvis.db-wal` and `jarvis.db-shm`, then copy the backup over `
 
 Built-in phrases are inserted only when their `seed_key` is absent. If the user's own phrase already has the same
 words with placeholders in the same places (whatever their names), the user's row wins and the built-in is skipped and
-logged. Editing keeps `seed_key`; deleting a built-in sets
+logged. A row of the same skill that no longer fits its action (placeholders changed, action renamed or removed) takes
+no words from the replacement: the new built-in is inserted, and stays off if the old row was off (BL-43). Editing keeps `seed_key`; deleting a built-in sets
 `deleted=1` (other rows are removed).
 
 ## 4. Skills
@@ -188,10 +189,10 @@ def check_config(config: Mapping[str, Any]) -> str | None              # optiona
   stores no heard words; other unclear input keeps them, because history shows it (R-108).
 - **Not set up:** a missing `requires` entry keeps the skill loaded; its actions answer "<skill> is not set up yet:
   <names> missing." with status `error`. A reason returned by `check_config`, or an exception from it, does the same with
-  "<skill> is not set up: <reason>" (`notes.read_count` is a whole number from 1 to 100).
+  "<skill> is not set up: <reason>" (a `SystemExit` there counts as an exception; `notes.read_count` is a whole number from 1 to 100).
 - **Broken or removed:** a folder with bad YAML, a missing function, a failed import, a failed migration, a duplicate
-  built-in phrase (same fixed words, placeholders in the same places), a phrase starting with a held personality's name
-  (section 10), the folder name `core`, or a router with startup or shutdown hooks, a lifespan or an included router is
+  built-in phrase (same fixed words, placeholders in the same places), a phrase starting with an installed personality's
+  name (section 10; logged by name, D-059), the folder name `core`, or a router with startup or shutdown hooks, a lifespan or an included router is
   skipped and logged by folder name. Its `commands` rows stay, run nothing and show as unavailable.
 - **Events:** APScheduler `AsyncIOScheduler`. A returned text or a failure is written to history (`source=event`);
   nothing is pushed to the page (D-024).
@@ -269,7 +270,8 @@ outer spaces; speech also loses one final full stop (D-017).
 **Wake name:** the input starts with the whole words of a personality's `name` or `also_heard_as` entry, equal after
 normalising (no fuzzy match); the longest entry wins. The name and the punctuation after it are removed. Spoken input without one runs nothing and asks for a name
 (except yes or no to a pending question). Typed input without one goes to the active personality. A name switches and stays
-(voice: only after the voice check passes), also when the rest is unclear; a name alone replies with a greeting.
+(voice: only after the voice check passes), also when the rest is unclear; a name alone replies with a greeting. If
+the switch cannot be saved it is logged, and the command goes on with the named personality (BL-41).
 
 **Matcher:**
 
@@ -325,6 +327,8 @@ and does not change the result. A lone surrogate in a reply is replaced before i
 **Confirmation:** one per session, in memory only: `id` (random), skill, action, args, expires after
 `confirm.expires_seconds`. Input `yes` or `no` (name optional) answers it. Any other input, with or without a name,
 cancels it and is handled normally. A newer input also voids a question that an older, slower command has yet to ask.
+A typed input or a tap that the server refuses (too long or large, unreadable, busy) does both too, so nothing the person
+believes cancelled can run; a clip that is refused or rejected does neither (TF-04, BL-45).
 "Yes" removes the pending question before the action runs, so it runs once. On yes the day and time as matched are checked
 again; a past one is refused (status `error`) and nothing runs. A spoken `yes` counts only for a question
 created before `recorded_at`. A spoken `yes` with `speech_seconds` under `voice_check.confirm_min_seconds` saves nothing,
@@ -350,7 +354,11 @@ All under `/api`; JSON in and out unless stated. Everything else under `/` serve
   Text over `text_chars` is also 413; text with a lone surrogate is 400 `bad_request`.
 - All declared bodies together are at most `open_body_bytes` (503 `unavailable`) and each arrives within `body_seconds`
   (400 `bad_request`); both close the connection. Over `connections` open (8 more for loopback) a new one is closed, as is
-  one whose headers take over `header_seconds`.
+  one whose headers take over `header_seconds`, and one whose client leaves a reply unread for `send_seconds` (cut, not
+  closed, so unsent bytes cannot keep it open; a slow reader that keeps taking data is not cut, BS-33).
+- Known gap for the wave 2 unlock agent: requests that send only headers, to an unlock route (no session needed), can
+  reserve all of `open_body_bytes` for `body_seconds`, so every other request with a body gets 503. Unlock must count the
+  room per route or per session.
 - Responses refuse framing; `Cache-Control` is `no-store` under `/api`, else `no-cache`.
 - An unhandled error, HTTP or WebSocket, is caught by the middleware, logged by `SafeLogger`, not raised again, and
   answered 500 `error`. A route reads audio or image bytes from the raw body, never multipart (no temp files).
@@ -460,6 +468,14 @@ audio is binary. `id` is chosen by the client (at most 64 characters) and echoed
 A message over 1 MiB closes the socket (1009), so the page sends audio in smaller frames. Over `sockets` open: accepted,
 then closed 1013. Over `open_clips` or `pending_commands`, or a clip open past `clip_open_seconds`: `error` `bad_request`.
 
+On close 1013 or 1011 the page waits 10 s before reconnecting and says Jarvis is busy (BS-34).
+
+For the wave 2 voice agent: the page must add a clip's entry, in send order, when it sends `clip.start`. A result for an
+id it does not know counts as the newest input, so a late older clip could clear a newer question.
+
+The page hides Yes and No when it sends an input. If the connection is lost before that input's reply, it shows them
+again (until the question expires), since it cannot know whether the input arrived.
+
 The page derives its states: listening while recording, thinking from `clip.end` to `result`, speaking while audio plays.
 The server checks the session again when a message arrives and before each send, and at `expires_at` asks
 `authenticate` again (the time may have moved on).
@@ -554,7 +570,9 @@ or above `name_similarity`) or the sound is: equal, non-empty `jellyfish.metapho
 removed. A name or mishearing is also refused if it equals the first word of a phrase, `yes` or `no`. Tests keep the
 pairs that must be refused (Jarvis/Jervis, Yuki/Yuuki, Yuki/Yookey) and allowed (Jarvis/Friday, Jarvis/Yuki).
 The default and the known personalities (if neither is installed, the first) are
-never refused for a command word; a skill whose phrase starts with one of their names or mishearings is skipped.
+never refused for a command word. An installed personality wins over a skill (D-059): a skill whose phrase starts with
+the name or mishearing of any of them is skipped, and the rows of a skipped or removed skill refuse no personality
+(the user's own phrases still do).
 Personalities already in `known_personalities` win, then folder order. Loaded at start. If the stored active one is gone,
 `personalities.default` or the first installed is used. The log line names both folders.
 
