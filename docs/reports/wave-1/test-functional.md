@@ -1,40 +1,37 @@
-# test-functional (wave 1): the running site in a real browser
+# test-functional (wave 1): retest of fix round 1
 
-**Task:** use the running site at iPhone (390x844, touch) and laptop (1366x768) size, main at 179e4f0.
-**Result:** 116 browser tests: 109 pass, 7 fail on two real bugs (TF-01, TF-02). Three full runs, the same 7 each time.
-Passed with a test service: the real app and page, with two test skills added beside the shipped ones.
-## Files
-- `tests/browser/` (new folder). Commits abb621e, 097b0b5, 24b62bc.
-- `pyproject.toml`, `requirements-dev.lock`: `playwright==1.66.1` (dev only, not in the image); marker `browser`, off by default.
-- `README.md`: the one command, `python -m pytest -m browser`. It uses the installed Edge; nothing is downloaded.
+**Task:** retest TF-01, TF-02, TF-03, BL-31, the notes screen and the icon at e677e60, at 390x844 touch and 1366x768.
+**Result:** all closed. Four new bugs, TF-04 to TF-07; TF-05 and TF-06 come with the new scrolling list.
+Passed with a test service (real app and page, two test skills, installed Edge); TF-03 used the README's own command.
 
-## Bugs
-**TF-01, medium.** `web/src/panels/command/CommandView.tsx:24` (list above the form, nothing scrolls). After about 15
-short commands on the iPhone size each reply pushes the text box, and Yes and No, below the screen. Repro: 14 times `note x`,
-then a command that asks; the question shows but its buttons do not. Test: `test_reply_and_box_stay_in_view` (3 of 4 fail).
-**TF-02, low.** `core/ws.py:111`, shown at `web/src/panels/command/conversation.ts:76`. A command over 13,000 characters is
-answered with an empty id, so its own entry shows "..." for good and "That is too large." appears as a separate entry.
-Repro: paste `note ` plus 13,100 letters, Send. 2,001 characters is fine. Test: `test_too_long_input` (4 of 6 fail).
-**TF-03, low, Windows without Docker only.** Python's default Windows loop can hang at shutdown after a browser drops a
-connection: 6 of 25 stops hung, 0 of 25 with the selector loop. The cause is in Python's asyncio, not Jarvis; the README's
-plain `uvicorn` command is affected. No test; the browser tests use the selector loop. Linux not tried.
+| Row | Verdict | Evidence (both sizes unless said) |
+| --- | --- | --- |
+| TF-01 | closed | After 14 and 55 entries, then a question: newest reply, Yes, No and box all on screen. Same after 1,900-character replies (words, unbroken, emoji), after visiting Notes, and after turning the phone and back. An older reply arriving moves nothing, at the bottom or scrolled up. |
+| TF-02 | closed | 12 lengths from 2,000 to 260,000 characters, in 6 kinds (letters, quotes, backslashes, Hindi, emoji, joined emoji): one entry each, "That is too long.", and the next command works. 1,040,000 too. Over 1 MiB on the README server: "The connection was lost before a reply...", then it reconnects. |
+| BL-31 | closed | Late reply to an older command: Yes and No stay; tap Yes, tap No and typed yes each do the right thing, once. Also with three late replies and a second question. A newer command still removes them. |
+| TF-03 | closed | README command: 0 of 40 stops hung, each within 0.2 s. Control without `--loop`: 6 of 40 hung (over 15 s), so the test can show the fault. Three open pages or ten reset sockets per stop; stopped with Ctrl+Break. |
+| Notes screen | works | Server killed and restarted twice with the screen open: the error goes and the note returns by itself. |
+| Icon | works | `favicon.svg` loads and decodes; no failed request or console error on load. |
 
-## For a decision (no requirement covers them, no test written)
-- `web/src/screens/notes/index.tsx:8`: "Can't reach Jarvis." stays on the notes screen after the server is back (seen 12 s
-  after), until you leave the screen and return.
-- `/favicon.ico` gives 404, a console error on first load. R-110 (icons, wave 2) may settle it.
+## New bugs
+- **TF-05, medium** (`web/src/styles.css:54`, `CommandView.tsx:25`). Scroll the replies up, then send a command: the list stays where it was,
+  so its reply is out of sight. If it asks, Yes and No appear without the question. Repro: 25 notes, wheel or swipe up, `launch the rocket`.
+  Suggest: go to the end when the person sends. Shots: `test_scrolled_by_hand_then_ask-laptop-*`, `test_swipe-iphone-*`.
+- **TF-04, low** (`web/src/panels/command/conversation.ts:111`, `core/ws.py:181`). With a question open, send 2,001 characters: "That is too long."
+  and Yes and No vanish, but the server keeps the question, and typing `yes` then runs it ("Launched.", count 1). Older than this
+  round; fix1-web listed it as a risk. Suggest: a refused input also cancels the question, or the buttons stay. Shots: `test_refused_input_*`.
+- **TF-06, low** (`web/src/styles.css:54`). From the 10th entry the list numbers are cut off at the left ("10." shows as "0." with a sliver):
+  the scrolling box clips them. Seen at both sizes. Shots: `test_tf01_original-*-14-notes`.
+- **TF-07, low** (`web/src/styles.css:58`). Phone on its side with a question open: the text box starts 342 px down, so at 844x390 it is cut by
+  2 px, at 667x375 by 17 px, and at 750x342 it is fully below. Yes and No stay visible; scrolling the page reaches it. 390x450 and 1366x400 are fine.
 
 ## Commands run
-- `python -m pytest -m browser`: 109 passed, 7 failed, 3 times (198, 182, 230 s beside other agents' tests; not timed alone).
-- `python scripts/check.py`: lint, format, mypy, web lint, types and build pass. pytest 861 passed, 7 failed; web 99 passed,
-  1 failed. All 8 are in other agents' new tests (`*_gaps`, `tests/integration`), none in mine.
-- pytest killed by force mid-test: its server stopped by itself.
+- `python -m pytest -m browser`: 120 passed, 0 failed (111 s, beside other agents).
+- `logs/fix1rt-func/probe_ui.py`: 66 passed, 4 failed. Two were my wrong expected text for "No" and passed once corrected. The other
+  two sent over 1 MiB to the test server, which lacks `--ws-max-size`: the entry stays "..." there. On the README server it is answered.
+- `probe_more.py` and `probe_swipe.py`: pass, after I replaced a swipe simulation that did not scroll. `tf03.py 40 flag`, `tf03.py 40 default`.
+- Probes, `seen.jsonl` (measurements), logs and screenshots (`shots/`) are in `logs/fix1rt-func/`, not in git. No test added, nothing committed.
 
 ## Not tested
-- Safari or a real iPhone: the phone size is Edge with a phone's screen and touch, and no on-screen keyboard.
-- The README's route without Edge; Linux; the Docker image; the README setup from a fresh clone.
-- The lock screen (the wave 1 stub never locks). The server's own 60 s expiry: only the page's side, with a moved clock.
-
-## Notes
-- Vite refuses two builds at once (seen). The browser tests wait; `check.py`'s web build would fail, so run them in turn.
-- `docs/contracts.md` section 13 lists the pytest markers and lacks `browser`; not mine to edit.
+- Safari, a real iPhone, the on-screen keyboard (it may cover the box), enlarged text, Linux, the Docker image.
+- Ctrl+C itself (Ctrl+Break takes the same path in uvicorn). Whether a question survives a dropped connection: my probe did not prove a drop.
