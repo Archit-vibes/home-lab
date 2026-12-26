@@ -9,8 +9,9 @@ export const CONNECT_TIMEOUT_MS = 10_000;
 export const MAX_RETRY_MS = 10_000;
 const LOCKED_CLOSE = 4401;
 const ORIGIN_CLOSE = 4403;
-// Too many connections, or the server failed: trying again at once only adds to it.
-const BUSY_CLOSES = new Set([1013, 1011]);
+// Too many connections, and a server that is not working: trying again at once helps neither.
+const BUSY_CLOSE = 1013;
+const BROKEN_CLOSE = 1011;
 const OPEN = 1;
 
 export type ConnectionState = "connecting" | "open" | "lost" | "busy" | "locked";
@@ -215,9 +216,9 @@ export class JarvisSocket {
         this.deps.lock.set(true);
         return;
       }
-      // A refused or busy server accepts and then closes, so `open` has already reset the backoff.
-      if (BUSY_CLOSES.has(code)) this.retry(MAX_RETRY_MS, "busy");
-      else this.retry(code === ORIGIN_CLOSE ? MAX_RETRY_MS : undefined);
+      // A server that refuses accepts and then closes, so `open` has already reset the backoff.
+      if (code === BUSY_CLOSE) this.retry(MAX_RETRY_MS, "busy");
+      else this.retry(code === ORIGIN_CLOSE || code === BROKEN_CLOSE ? MAX_RETRY_MS : undefined);
       if (!opened) void this.askIfLocked();
     };
   }

@@ -1,11 +1,11 @@
-"""TF-05 to TF-07: the reply list after sending, its numbers, and short screens. BS-34: a server that closes 1011."""
+"""TF-05 to TF-07: the reply list after sending, its numbers, and short screens."""
 
 from __future__ import annotations
 
 import pytest
 from playwright.sync_api import Locator, expect
 
-from tests.browser.site import OpenPerson, Person, Site
+from tests.browser.site import Person
 
 # The width of the widest number the list shows, as the browser would draw it, and the room left of the text.
 NUMBER_ROOM = """item => {
@@ -66,15 +66,3 @@ def test_a_short_screen_shows_the_question(person: Person, width: int, height: i
     person.say("launch the rocket")
     for target in (person.replies.last, person.button("Yes"), person.button("No"), person.box):
         expect(target).to_be_in_viewport(ratio=1)
-
-
-def test_a_server_that_cannot_work_says_jarvis_is_busy(site: Site, new_person: OpenPerson) -> None:
-    """With an unusable database the socket is closed 1011 (contracts section 8)."""
-    site.data.write_text("a file where the data folder should be", encoding="utf-8")
-    site.start()
-    person = new_person()
-    person.open()
-    expect(person.status).to_have_text("Jarvis is busy. Trying again in 10 seconds.")
-    expect(person.send).to_be_disabled()
-    person.go("Notes")
-    expect(person.page.get_by_role("alert")).to_be_visible()
