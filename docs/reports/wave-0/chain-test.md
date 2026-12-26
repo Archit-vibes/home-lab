@@ -18,3 +18,5 @@ No. There is no Agent tool in my tool list.
 
 No. My context named `CLAUDE.md` ("Follow `CLAUDE.md`") and summarised some working rules in the
 system prompt, but the text of the file was not there. I have not read the file.
+
+Build orchestrator model ID: `claude-sonnet-5-6`
