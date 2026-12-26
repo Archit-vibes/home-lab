@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import weakref
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +25,8 @@ BASE_URL_NAME = "JARVIS_GOOGLE_BASE_URL"  # test compose file only (D-041)
 SIGN_IN_COMMAND = "python -m integrations.google.signin"
 CONTAINER_SIGN_IN_COMMAND = f"docker compose run --rm -p 127.0.0.1:8765:8765 jarvis {SIGN_IN_COMMAND}"
 BAD_ANSWER = "Google sent an answer I couldn't read."
+# A test service is on this machine or is a compose service (a name without a dot), never an outside host.
+_TEST_HOST = re.compile(r"(127\.0\.0\.1|\[::1\]|[a-z][a-z0-9-]*)(:[0-9]{1,5})?")
 
 
 class GoogleError(Exception):
@@ -66,11 +69,17 @@ def sign_in_command() -> str:
 
 
 def google_url(settings: Settings, url: str) -> str:
-    """`url`, with the scheme and host of the test service when one is set."""
+    """`url`, with the scheme and host of the test service when one is set.
+
+    Anything but a local test service is refused, so that a line in `.env` cannot send the client secret and the
+    tokens to another server.
+    """
     base = settings.secret(BASE_URL_NAME)
     if not base:
         return url
     other = urlsplit(base)
+    if other.scheme not in ("http", "https") or not _TEST_HOST.fullmatch(other.netloc):
+        raise SignInFailed(f"{BASE_URL_NAME} is for a local test service only. Remove it from .env.")
     return urlunsplit(urlsplit(url)._replace(scheme=other.scheme, netloc=other.netloc))
 
 

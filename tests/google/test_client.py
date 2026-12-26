@@ -6,11 +6,13 @@ import json
 import logging
 import os
 import stat
+import subprocess
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from core.config import ROOT
 from integrations.google import client as google_client
 from integrations.google import tokens
 from tests.fakes.app import FRIDAY, FakeClock, say, settings_for
@@ -37,6 +39,75 @@ def test_the_test_service_replaces_scheme_and_host_only(tmp_path: Path) -> None:
         assert google_client.google_url(real, url) == url
         assert url.startswith("https://") and ".google" in url
         assert google_client.google_url(mock, url) == moved
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "https://evil.example.com",
+        "http://10.0.0.5:8080",
+        "http://3232235777",
+        "http://127.0.0.1.example.com",
+        "http://127.0.0.1@example.com",
+        "http://mock-google:pass@example.com",
+        "ftp://127.0.0.1",
+        "127.0.0.1:8080",
+    ],
+)
+def test_an_outside_host_cannot_be_the_test_service(tmp_path: Path, base: str) -> None:
+    """A line in `.env` must not send the secret or the tokens elsewhere."""
+    settings = settings_for(tmp_path, env=google_env(base))
+    with pytest.raises(google_client.GoogleError, match="local test service only"):
+        google_client.google_url(settings, google_client.TOKEN_URL)
+
+
+def test_an_outside_test_service_gets_no_request(tmp_path: Path) -> None:
+    with google_app(tmp_path) as (client, google):
+        client.app.state.settings.env["JARVIS_GOOGLE_BASE_URL"] = "https://evil.example.com"  # type: ignore[attr-defined]
+        assert "local test service only" in say(client, COMMAND)["reply"]
+        assert not google.requests()
+
+
+@pytest.mark.parametrize("state", ["revoke", "secret"])
+def test_no_retry_loop(tmp_path: Path, state: str) -> None:
+    """invalid_grant and invalid_client: one token request for each command, and no more calls after it."""
+    with google_app(tmp_path) as (client, google):
+        if state == "revoke":
+            google.state.revoke()
+        else:
+            google.state.expire()
+            google.state.client_secret = "another"
+        for count in (1, 2):
+            assert say(client, COMMAND)["status"] == "error"
+            assert refreshes(google) == count
+            assert len(google.requests("/labels/")) == count
+
+
+def test_a_token_with_hardly_any_life_is_not_refreshed_in_a_loop(tmp_path: Path) -> None:
+    with google_app(tmp_path) as (client, google):
+        google.state.expires_in = 1
+        google.state.expire()
+        assert say(client, COMMAND)["reply"] == NOTHING
+        assert refreshes(google) <= 3  # at most one for each call the command makes
+
+
+def test_no_token_or_secret_reaches_the_database(tmp_path: Path) -> None:
+    clock = FakeClock()
+    with google_app(tmp_path, clock=clock) as (client, google):
+        clock.advance(3600)
+        assert say(client, COMMAND)["reply"] == NOTHING
+        held = [*google.state.access, *google.state.refresh, google.state.client_secret]
+    files = list((tmp_path / "data").glob("jarvis.db*"))
+    assert files
+    for path in files:
+        data = path.read_bytes()
+        assert not [value for value in held if value.encode() in data], path.name
+
+
+def test_the_token_file_stays_out_of_git_and_the_image() -> None:
+    for path in ("data/google_token.json", "google_token.json", "core/google_token.json"):
+        assert subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT, check=False).returncode == 0, path
+    assert "**/*[Tt][Oo][Kk][Ee][Nn]*.[Jj][Ss][Oo][Nn]" in (ROOT / ".dockerignore").read_text(encoding="utf-8")
 
 
 def test_an_expired_token_is_refreshed_before_the_call(tmp_path: Path) -> None:

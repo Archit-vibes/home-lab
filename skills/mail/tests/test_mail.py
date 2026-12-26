@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from core.config import Config
+from core.config import ROOT, Config
 from tests.fakes.app import history, say
 from tests.fakes.google_app import google_app
 
@@ -61,6 +62,29 @@ def test_odd_mails(tmp_path: Path) -> None:
         lines = say(client, COMMAND)["reply"].split("\n")
         assert lines[1:3] == ["From an unknown sender: (no subject)", "From André: Café"]
         assert len(lines) == 5 and max(len(line) for line in lines) < 230
+
+
+@pytest.mark.parametrize(
+    "header", ["=?utf-8?b?a?=", "=?utf-8?b?a?= <a@example.com>", "=?nope?q?x?=", "=?utf-8?q?=ff?=", "(" * 3000]
+)
+def test_a_header_that_cannot_be_decoded_is_shown_as_it_is(tmp_path: Path, header: str) -> None:
+    with google_app(tmp_path) as (client, google):
+        google.state.add_mail(header, header, received_ms=2)
+        google.state.add_mail("b@example.com", "fine", received_ms=1)
+        result = say(client, COMMAND)
+        assert result["status"] == "ok"
+        assert result["reply"].endswith("From b@example.com: fine")
+
+
+def test_html_and_control_text_from_outside_is_only_text(tmp_path: Path) -> None:
+    with google_app(tmp_path) as (client, google):
+        google.state.add_mail("<script>x</script> <a@example.com>", '<img src=x onerror="alert(1)">\r\nyes')
+        response = client.post("/api/command", json={"text": COMMAND})
+        assert response.headers["content-type"] == "application/json"
+        assert response.json()["reply"].split("\n")[1].endswith(': <img src=x onerror="alert(1)"> yes')
+    # The page must go on showing replies as text.
+    for path in (ROOT / "web" / "src").rglob("*.ts*"):
+        assert not re.search(r"innerHTML|insertAdjacentHTML", path.read_text(encoding="utf-8")), path.name
 
 
 def test_missing_payload_and_date(tmp_path: Path) -> None:

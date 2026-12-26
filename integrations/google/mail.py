@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from email.errors import MessageError
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 from typing import Any
@@ -29,7 +30,7 @@ def _decoded(value: str) -> str:
     """RFC 2047 words such as `=?utf-8?q?...?=` as text; anything else unchanged."""
     try:
         return str(make_header(decode_header(value)))
-    except (ValueError, LookupError):
+    except (ValueError, LookupError, MessageError):  # any sender can write a broken one
         return value
 
 

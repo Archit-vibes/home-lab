@@ -12,9 +12,10 @@ import hashlib
 import os
 import secrets
 import sys
+import threading
 import time
 from collections.abc import Callable
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from core.config import Settings, load_settings
@@ -38,13 +39,23 @@ SCOPES = (
 )
 
 
-class _Listener(HTTPServer):
+class _Listener(ThreadingHTTPServer):
+    """A thread for each connection: one that sends nothing, or a byte at a time, holds up neither the real callback
+    nor the time limit."""
+
+    daemon_threads = True
+    block_on_close = False
     allow_reuse_address = os.name != "nt"  # on Windows this would let a second program take the port
 
     def __init__(self, address: tuple[str, int], state: str) -> None:
         self.state = state
-        self.answer: dict[str, str] | None = None
+        self.answer: dict[str, str] | None = None  # the first one; later ones change nothing
+        self._first = threading.Lock()
         super().__init__(address, _Callback)
+
+    def take(self, answer: dict[str, str]) -> None:
+        with self._first:
+            self.answer = self.answer or answer
 
     def handle_error(self, request: object, client_address: object) -> None:
         pass  # a browser that hangs up: nothing to report, and the default prints the request
@@ -52,7 +63,7 @@ class _Listener(HTTPServer):
 
 class _Callback(BaseHTTPRequestHandler):
     server: _Listener
-    timeout = 5  # a connection that sends nothing does not hold up the real one
+    timeout = 30
 
     def do_GET(self) -> None:
         query = {key: values[0] for key, values in parse_qs(urlsplit(self.path).query).items()}
@@ -60,8 +71,10 @@ class _Callback(BaseHTTPRequestHandler):
         if not ours or not (query.get("code") or query.get("error")):
             self._page(404, "Nothing here.")
             return
-        self.server.answer = query
-        self._page(200, "Google has answered. Look at the terminal for the result, then close this tab.")
+        try:  # the page first: the command may end as soon as it has the answer
+            self._page(200, "Google has answered. Look at the terminal for the result, then close this tab.")
+        finally:
+            self.server.take(query)
 
     def _page(self, status: int, text: str) -> None:
         body = text.encode()
@@ -75,11 +88,11 @@ class _Callback(BaseHTTPRequestHandler):
         pass  # the request line holds the one-time code
 
 
-def _wait(listener: _Listener, seconds: float) -> dict[str, str]:
+def _wait(listener: _Listener, seconds: float, stop: threading.Event) -> dict[str, str]:
     deadline = time.monotonic() + seconds
     listener.timeout = 0.2
     while listener.answer is None:
-        if time.monotonic() > deadline:
+        if stop.is_set() or time.monotonic() > deadline:
             raise SignInFailed("No answer came back in time. Nothing was saved.")
         listener.handle_request()
     return listener.answer
@@ -117,7 +130,11 @@ async def sign_in(
             "state": state,
         }
         show(f"{google_url(settings, AUTH_URL)}?{urlencode(query)}")
-        answer = await asyncio.to_thread(_wait, listener, wait_seconds)
+        stop = threading.Event()
+        try:
+            answer = await asyncio.to_thread(_wait, listener, wait_seconds, stop)
+        finally:
+            stop.set()  # after Ctrl-C the waiting thread must end too, or the command hangs
     if "error" in answer:
         raise SignInFailed("Google did not grant access. Nothing was saved.")
 
@@ -130,8 +147,14 @@ async def sign_in(
     finally:
         await http.close()
     granted = body.get("scope")
-    if not isinstance(granted, str) or not set(SCOPES) <= set(granted.split()):
+    scopes = set(granted.split()) if isinstance(granted, str) else set()
+    if not set(SCOPES) <= scopes:
         raise SignInFailed("Both calendar and mail access are needed. Nothing was saved; sign in again and allow both.")
+    if scopes != set(SCOPES):
+        raise SignInFailed(
+            "Google granted more than the two permissions Jarvis asks for. Nothing was saved; "
+            "remove Jarvis's access in your Google Account and sign in again."
+        )
     if not body.get("refresh_token"):
         raise SignInFailed("Google gave no refresh token. Nothing was saved.")
     saved = tokens.Tokens(
