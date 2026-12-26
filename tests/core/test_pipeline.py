@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from core import auth
 from core.app import create_app
 from core.pipeline import CommandResult, ConfirmationNotFound
-from tests.fakes.app import FakeClock, history, local_client, query, say, settings_for
+from tests.fakes.app import FakeClock, history, local_client, query, say, session_of, settings_for
 from tests.fakes.demo_skill import calls, module, with_demo
 
 PLAN = "plan dentist on monday at 5 pm"
@@ -37,7 +37,7 @@ def tap(client: TestClient, confirm_id: str, answer: str) -> Any:
 
 
 def voice(
-    client: TestClient, text: str, speech_seconds: float | None = 3, session: str = "local", after: float = 1
+    client: TestClient, text: str, speech_seconds: float | None = 3, session: str = "", after: float = 1
 ) -> CommandResult:
     """A clip whose recording began `after` seconds from now."""
     assert client.portal is not None
@@ -48,7 +48,7 @@ def voice(
         result: CommandResult = await pipeline.run_text(
             text,
             source="voice",
-            session=auth.Session(session, None),
+            session=auth.Session(session, None) if session else session_of(client),
             speech_seconds=speech_seconds,
             recorded_at=recorded_at,
         )
@@ -189,7 +189,7 @@ def test_history(client: TestClient) -> None:
     say(client, "zzzz")
     say(client, PLAN)
     say(client, "no")
-    client.portal.call(client.app.state.pipeline.record_rejected, auth.Session("local", None))  # type: ignore[union-attr,attr-defined]
+    client.portal.call(client.app.state.pipeline.record_rejected, session_of(client))  # type: ignore[union-attr,attr-defined]
     rows = [(r["heard_text"], r["action"], r["result"], r["status"], r["source"]) for r in history(client)]
     assert rows[::-1] == [
         ("note a  b!", "notes.add", "Noted.", "ok", "typed"),
@@ -206,7 +206,7 @@ def test_a_private_action_keeps_its_summary_and_never_caches_audio(client: TestC
     pipeline = client.app.state.pipeline  # type: ignore[attr-defined]
 
     async def yes() -> CommandResult:
-        result: CommandResult = await pipeline.run_text("yes", source="typed", session=auth.Session("local", None))
+        result: CommandResult = await pipeline.run_text("yes", source="typed", session=session_of(client))
         return result
 
     result = client.portal.call(yes)
@@ -220,9 +220,7 @@ def test_a_command_survives_its_caller_going_away(client: TestClient) -> None:
     pipeline = client.app.state.pipeline  # type: ignore[attr-defined]
 
     async def cancel_the_caller() -> None:
-        caller = asyncio.create_task(
-            pipeline.run_text("note kept", source="typed", session=auth.Session("local", None))
-        )
+        caller = asyncio.create_task(pipeline.run_text("note kept", source="typed", session=session_of(client)))
         await asyncio.sleep(0)
         caller.cancel()
         await pipeline.close()
@@ -238,17 +236,16 @@ def run(client: TestClient, work: Callable[[Any], Awaitable[Any]]) -> Any:
     return client.portal.call(work, client.app.state.pipeline)  # type: ignore[attr-defined]
 
 
-ME = auth.Session("local", None)
-
-
 @pytest.mark.parametrize("newer", ["note x", "Yuki", "yes", "no", "zzzz"])
 def test_a_slow_question_is_voided_by_a_newer_input(client: TestClient, newer: str) -> None:
+    me = session_of(client)
+
     async def both(pipeline: Any) -> tuple[CommandResult, CommandResult]:
-        slow = asyncio.create_task(pipeline.run_text("ponder slowly", source="typed", session=ME))
+        slow = asyncio.create_task(pipeline.run_text("ponder slowly", source="typed", session=me))
         await module().asking.wait()
-        await pipeline.run_text(newer, source="typed", session=ME)
+        await pipeline.run_text(newer, source="typed", session=me)
         module().answer_now.set()
-        return await slow, await pipeline.run_text("yes", source="typed", session=ME)
+        return await slow, await pipeline.run_text("yes", source="typed", session=me)
 
     slow, later = run(client, both)
     assert (slow.status, slow.confirm) == ("cancelled", None)
@@ -257,11 +254,13 @@ def test_a_slow_question_is_voided_by_a_newer_input(client: TestClient, newer: s
 
 
 def test_a_slow_command_does_not_cancel_the_question_of_a_newer_one(client: TestClient) -> None:
+    me = session_of(client)
+
     async def both(pipeline: Any) -> CommandResult:
-        older = asyncio.create_task(pipeline.run_text("note x", source="typed", session=ME))
-        newer = asyncio.create_task(pipeline.run_text("launch rocket", source="typed", session=ME))
+        older = asyncio.create_task(pipeline.run_text("note x", source="typed", session=me))
+        newer = asyncio.create_task(pipeline.run_text("launch rocket", source="typed", session=me))
         await asyncio.gather(older, newer)
-        result: CommandResult = await pipeline.run_text("yes", source="typed", session=ME)
+        result: CommandResult = await pipeline.run_text("yes", source="typed", session=me)
         return result
 
     assert run(client, both).reply == "Launched."
@@ -270,11 +269,13 @@ def test_a_slow_command_does_not_cancel_the_question_of_a_newer_one(client: Test
 def test_two_yeses_at_once_run_once(client: TestClient) -> None:
     confirm_id = say(client, "launch rocket")["confirm"]["id"]
 
+    me = session_of(client)
+
     async def both(pipeline: Any) -> Any:
         return await asyncio.gather(
-            pipeline.answer(confirm_id, True, session=ME),
-            pipeline.answer(confirm_id, True, session=ME),
-            pipeline.run_text("yes", source="typed", session=ME),
+            pipeline.answer(confirm_id, True, session=me),
+            pipeline.answer(confirm_id, True, session=me),
+            pipeline.run_text("yes", source="typed", session=me),
             return_exceptions=True,
         )
 
@@ -308,7 +309,7 @@ def test_a_short_spoken_no_counts(client: TestClient) -> None:
 
 def test_short_reply(client: TestClient) -> None:
     def short(seconds: float) -> Any:
-        return run(client, lambda pipeline: pipeline.short_reply(seconds, session=ME))
+        return run(client, lambda pipeline: pipeline.short_reply(seconds, session=session_of(client)))
 
     assert short(0.3) is None  # nothing pending
     asked = say(client, PLAN)["confirm"]["id"]

@@ -1,37 +1,40 @@
-# test-functional (wave 1): retest of fix round 1
+# test-functional (wave 1): retest of fix round 2
 
-**Task:** retest TF-01, TF-02, TF-03, BL-31, the notes screen and the icon at e677e60, at 390x844 touch and 1366x768.
-**Result:** all closed. Four new bugs, TF-04 to TF-07; TF-05 and TF-06 come with the new scrolling list.
-Passed with a test service (real app and page, two test skills, installed Edge); TF-03 used the README's own command.
+**Task:** retest TF-04 (= BL-45), TF-05, TF-06, TF-07 at tag wave-1, and try to break what round 2 changed.
+**Result:** all four closed. Two new bugs from round 2: TF-08 (medium) and TF-09 (low).
+Passed with a test service: real app, built page and README server flags, test skills, installed Edge. Phone (touch) and laptop 1366x768.
 
-| Row | Verdict | Evidence (both sizes unless said) |
+| Row | Verdict | Evidence |
 | --- | --- | --- |
-| TF-01 | closed | After 14 and 55 entries, then a question: newest reply, Yes, No and box all on screen. Same after 1,900-character replies (words, unbroken, emoji), after visiting Notes, and after turning the phone and back. An older reply arriving moves nothing, at the bottom or scrolled up. |
-| TF-02 | closed | 12 lengths from 2,000 to 260,000 characters, in 6 kinds (letters, quotes, backslashes, Hindi, emoji, joined emoji): one entry each, "That is too long.", and the next command works. 1,040,000 too. Over 1 MiB on the README server: "The connection was lost before a reply...", then it reconnects. |
-| BL-31 | closed | Late reply to an older command: Yes and No stay; tap Yes, tap No and typed yes each do the right thing, once. Also with three late replies and a second question. A newer command still removes them. |
-| TF-03 | closed | README command: 0 of 40 stops hung, each within 0.2 s. Control without `--loop`: 6 of 40 hung (over 15 s), so the test can show the fault. Three open pages or ten reset sockets per stop; stopped with Ctrl+Break. |
-| Notes screen | works | Server killed and restarted twice with the screen open: the error goes and the note returns by itself. |
-| Icon | works | `favicon.svg` loads and decodes; no failed request or console error on load. |
-
+| TF-04, BL-45 | closed | Question open, then 2,001, 13,100 or 200,000 characters, or "Jarvis is busy" on a text or a tap: Yes and No go, and typed `yes` or `no` gets "There is nothing to confirm.", 0 launches. Same with `yes` sent right behind, and with a question still on its way. Over 1 MiB the connection closes, the buttons return and the server does still hold the question. |
+| TF-05 | closed | Scrolled up by swipe or wheel, then a question, Yes, or a refused text: the reply is fully in view, at all five sizes. |
+| TF-06 | closed | Numbers whole at 12 and 107 entries (screenshots viewed; not tried past 108). |
+| TF-07 | closed | 844x390, 667x375, 750x342: newest reply, Yes, No and the box all on screen, also after turning the phone. |
 ## New bugs
-- **TF-05, medium** (`web/src/styles.css:54`, `CommandView.tsx:25`). Scroll the replies up, then send a command: the list stays where it was,
-  so its reply is out of sight. If it asks, Yes and No appear without the question. Repro: 25 notes, wheel or swipe up, `launch the rocket`.
-  Suggest: go to the end when the person sends. Shots: `test_scrolled_by_hand_then_ask-laptop-*`, `test_swipe-iphone-*`.
-- **TF-04, low** (`web/src/panels/command/conversation.ts:111`, `core/ws.py:181`). With a question open, send 2,001 characters: "That is too long."
-  and Yes and No vanish, but the server keeps the question, and typing `yes` then runs it ("Launched.", count 1). Older than this
-  round; fix1-web listed it as a risk. Suggest: a refused input also cancels the question, or the buttons stay. Shots: `test_refused_input_*`.
-- **TF-06, low** (`web/src/styles.css:54`). From the 10th entry the list numbers are cut off at the left ("10." shows as "0." with a sliver):
-  the scrolling box clips them. Seen at both sizes. Shots: `test_tf01_original-*-14-notes`.
-- **TF-07, low** (`web/src/styles.css:58`). Phone on its side with a question open: the text box starts 342 px down, so at 844x390 it is cut by
-  2 px, at 667x375 by 17 px, and at 750x342 it is fully below. Yes and No stay visible; scrolling the page reaches it. 390x450 and 1366x400 are fine.
-
+- **TF-08, medium, new with round 2** (`web/src/panels/command/conversation.ts:71`, `CommandView.tsx:43`). After a lost connection Yes and No
+  come back under a different command, without saying what they ask. Repro: `launch the rocket`; send `land the capsule`; cut the connection
+  before it arrives; let it reconnect. The page shows "land the capsule / The connection was lost...", then Yes and No. Tap Yes: "Launched.".
+  At 667x375 the launch question is out of sight; upright it is one entry higher. A long unsent note hides it at 844x390 too.
+  If only the reply was lost, the buttons are for the dead launch question (tap: "That question has expired."), but typed `yes` runs the
+  landing, whose question was never shown. Suggest: show the question's own text beside the returned buttons.
+  Shots: `test_buttons_under_what-land-the-capsule-667-375-iphone-*`.
+- **TF-09, low, new with round 2** (`web/src/screens/notes/watch.ts:27`). Server full: opening Notes shows the notes, and about 10 s later, at
+  the next try, "Jarvis is busy." replaces them, although they can still be read. Needs all 64 places taken. Suggest: keep a list already shown.
+## Held up
+- 90 real drops (input lost, reply lost, server killed and restarted; 5 inputs, 3 answers, 2 sizes): nothing ran twice, no buttons left after an
+  answer. A dead question's buttons can show until its minute ends; a tap says it has expired. Silent network: noticed after 50 s.
+- Scrolling: four late replies at once (three of 5,400 characters) move nothing for a reader; Notes and back, and turning, keep the end in view.
+- Server full (`sockets: 1`): busy message, Send off, typed text kept, connected 7 s after a place came free.
+- For wave 2 (no shipped skill asks yet): a question over two lines on a sideways phone, or about 1,900 characters anywhere, shows only its end
+  above Yes and No; the start needs scrolling. At 568x320 the box is cut by 8 px.
+- After a reload the buttons are gone but typed `yes` still runs the question (older than round 2).
 ## Commands run
-- `python -m pytest -m browser`: 120 passed, 0 failed (111 s, beside other agents).
-- `logs/fix1rt-func/probe_ui.py`: 66 passed, 4 failed. Two were my wrong expected text for "No" and passed once corrected. The other
-  two sent over 1 MiB to the test server, which lacks `--ws-max-size`: the entry stays "..." there. On the README server it is answered.
-- `probe_more.py` and `probe_swipe.py`: pass, after I replaced a swipe simulation that did not scroll. `tf03.py 40 flag`, `tf03.py 40 default`.
-- Probes, `seen.jsonl` (measurements), logs and screenshots (`shots/`) are in `logs/fix1rt-func/`, not in git. No test added, nothing committed.
+- `python -m pytest -m browser`: 131 passed, 0 failed (137 s).
+- `logs/fix2rt-func/probe_a.py`: 52 passed, 3 failed (all 568x320, above), 23 skipped (size and view pairs that do not apply).
+- `probe_b.py`, `probe_c.py` and part of `probe_a.py` again: 124 passed, 0 failed; 2 of those are an empty placeholder and prove nothing.
+  This was a rerun: my proxy first cut idle connections after 5 s. All 90 drops gave the same results in both runs.
+- Two earlier `probe_a.py` runs failed on my own harness (unclosed log, invalid test skill). Logs, `seen*.jsonl`, `shots/`: `logs/fix2rt-func/`.
 
 ## Not tested
-- Safari, a real iPhone, the on-screen keyboard (it may cover the box), enlarged text, Linux, the Docker image.
-- Ctrl+C itself (Ctrl+Break takes the same path in uvicorn). Whether a question survives a dropped connection: my probe did not prove a drop.
+Safari, a real iPhone, the on-screen keyboard, enlarged text, Linux, Docker image, a wrong phone clock, an input that reaches the server after
+the page gave up on it. No test added, nothing committed.

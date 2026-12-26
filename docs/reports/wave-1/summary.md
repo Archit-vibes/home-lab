@@ -30,10 +30,9 @@ Fix round 2:
 
 ## Quality
 
-- Fix round 1 retested: all 23 rows marked for retest are closed. New: 1 medium (TF-05) and 10 low, being fixed in round 2.
-  No critical or high bug open. BS-27 stays open (D-056): [bugs.md](../../bugs.md).
-- Requirements: every wave 0 and wave 1 requirement passes, except R-155, excused by D-057. None waits on round 2.
-- Tests at `e677e60`: 1041 pytest, 107 web, 120 browser, 0 failed. The Python suite went from about 70 s to 60 s at `-n 8`.
-- Tags: nothing in the requirements blocks wave 0 or wave 1; round 2 is still to be retested.
-- Not tested: round 2, Docker in the last step, iPhone, ProBook, native Linux, LAN and Tailscale, speech and face models,
-  outside services, cron events, README on a clean machine. Full list: [quality-orchestrator.md](quality-orchestrator.md).
+- Fix rounds 1 and 2 retested: every row of both is closed. New from the round 2 retest: TF-08 medium; TF-09, BL-46,
+  BS-36 and BS-37 low, open. No critical or high bug open. BS-27 stays open (D-056): [bugs.md](../../bugs.md).
+- Requirements: every wave 0 and wave 1 requirement passed at `e677e60`, except R-155, excused by D-057.
+- Tests at `wave-1`: 929 pytest (core and integration), 123 web and 131 browser run by the retesters, 0 failed.
+- Not tested: iPhone, ProBook, native Linux, LAN and Tailscale, a real slow phone, speech and face models, outside
+  services, cron events, README on a clean machine. Full list: [quality-orchestrator.md](quality-orchestrator.md).

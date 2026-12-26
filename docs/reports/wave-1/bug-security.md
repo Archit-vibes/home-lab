@@ -1,31 +1,35 @@
-# Wave 1 fix round 1 retest: security (bug-security), current main
-Probes and output: `logs/fix1rt-security/`. Real container (project `fix1rtsec`, 3 GiB, 96 connections, 64 sockets), real uvicorn and headless Edge. Containers, volumes, network and images removed (build cache left, no prune).
+# Wave 1 fix round 2 retest: security (bug-security), tag wave-1
+Task: retest BS-33/34/35, attack what round 2 changed. Real container (project `fix2rtsec`, port 8127), real Edge, real uvicorn; probes and output in `logs/fix2rt-security/`. No product code changed.
+Docker: no lock script existed and `docker ps` was empty when I started; `scripts/machine_lock.py` appeared (03:31) just after my `up` (~03:28), so I ran **without the lock** until about 04:20. My containers, volumes, network and images are removed (build cache left); servers on 8121/8122 stopped.
 
 ## Retest
-| ID | Verdict | Evidence |
+| ID | Verdict | Evidence (by running) |
 | --- | --- | --- |
-| BS-04 | closed | 757-byte 1 Hz files: AudioError, peak 49 MiB. 7999/192001 Hz refused; 8 kHz, 192 kHz, 8 channels, 3 h opus stay under 70 MiB; normal opus, AAC and FLAC decode. `jpeg_size`: size cases and 200000 mutations only raise ImageError. Both still have no caller: recheck wave 2. |
-| BS-24 | closed | `core_name.py`: folder `core` skipped, three starts healthy. |
-| BS-25 | closed (original); rest is BS-33 | 300 unfinished 5 MiB requests (plain and chunked): 6 held, peak 150 MiB, all closed within 60 s. Idle, partial and trickled headers closed at 10 s. 64 sockets then 1013, 4 open clips, 1 MiB + 1 byte frame closes 1009. No OOM, no restart, healthcheck passes while full. |
-| BS-26 | closed | With `FORWARDED_ALLOW_IPS=*`, a second container gets 403 with X-Forwarded-For, Forwarded, X-Real-IP. |
-| BS-28 | closed | Real uvicorn and variations (warnings, thread, `__del__`, un-awaited coroutine, task, callback, loggers): no marker in the log. |
-| BS-30 | closed | Decoy build: every file of the original list stays out of the image and of git. No tracked file is newly ignored; only `skills/*/tests` is absent from the image (intended). Leftovers are BS-35. |
-| BS-31 | closed | DENY, `frame-ancestors 'none'`, `no-store` on API, `no-cache` elsewhere, also on 403, 404, 413. |
-| BS-32 | closed | No `/.dockerenv`: no gateway trusted (patched marker; native Linux not tested). |
-
-## Can a normal user (phone and laptop) hit a limit? No, by a wide margin
-Established connections on port 8000: 1 page 3 (1 after idle), 2 laptop + 2 phone tabs 4-8, 10 quick reloads 4, offline/online cycles 4, 16 tabs 16-18; all closed: 0. Caps: 96 connections, 64 sockets (one per tab).
-- Published-port traffic, loopback included, arrives as the gateway, so phone and laptop share the 96; the 8 spare are only for the healthcheck. Tailscale Serve should look the same (not tested).
-- Slow upload: 5 MiB in 45 s and 2 MiB in 55 s accepted, 5 MiB in 70 s cut at 60 s (needs about 0.7 Mbit/s).
-- Wave 2: clips must be sent in frames under 1 MiB (the page sends no audio yet); 4 clips at once is enough for two devices.
-- On 503 for an HTTP body the page would show "Jarvis is busy"; it sends commands over the socket, so this is rare. On 1013: see BS-34.
+| BS-33 | closed (original); see BS-36 | 96 sockets pipelining 200 GETs, never reading: held at 56 s, all gone by 80 s, host health 200. 64 never-reading WebSockets sending commands: gone by 51 s. Trickle of 4 KiB/30 s: gone by 100 s. |
+| BS-34 | closed | Full server, 5 tabs incl. phone size: one attempt each 10.0 s, "busy" on commands and Notes, all recover within 12.5 s. 62 held: 2 in, 3 busy, stable 45 s, then all in. 70 tabs: 64 open, 6 busy. Unreadable database (1011): 10 s, "Can't reach Jarvis", Notes "Jarvis is not ready." |
+| BS-35 | closed | Decoy tree, git and Docker build: the named media, env, dump, archive, log, mail and pickle files stay out. `credentials` (no extension), `.netrc`, `*.csv`, `*.pdf` from my list still get in; the project makes none of them. No tracked file newly ignored; `NNNN_*.sql` migrations kept. |
 
 ## New findings (reproduced)
-- **BS-33 low**, `core/main.py:54-64`: a client that asks and never reads is never timed out. 96 connections, each pipelining 200 GETs of the JS file: all still open after 90 s, every host connection refused, healthcheck still passes so no restart. A second container can do it too (the cap applies before the Host and peer checks; with 96 held from one, a single health check from the host still passed once, so the from-host run is the proof). Needs a hostile client on this computer now, anyone who reaches the site from wave 2. Expected: a send/write deadline, or close connections whose write buffer stays paused; pause or refuse pipelining.
-- **BS-34 low**, `web/src/api/socket.ts:198-217`: on close 1013 (also 1011) the backoff was already reset by `onopen`, so the page reconnects every 1.0 s for ever (30 sockets and 30 note reads in 30 s) and the Notes screen shows nothing wrong. It recovers by itself. Expected: treat 1013/1011 like 4403 (wait 10 s) and say it is busy.
-- **BS-35 low**, `.gitignore`, `.dockerignore`: still get into git and the image (decoys): `token.pickle`, `credentials`, `.netrc`, `.envrc`, `env.prod`, `x.env.local`, `*.db_bak`, `*.sql.gz`, `backup.zip`, `*.log`, `*.csv`, `*.eml`, `*.mbox`, `*.pdf`, `.mov/.aac/.amr/.caf/.3gp`. Expected: add the ones this project could produce. `web/public/**` accepts any photo by design.
+**BS-36 low, new with round 2**, `core/main.py:215,246-254`: a slow reader that keeps reading is cut (RST), against contracts section 7 ("is not cut").
+- Steps: 3,000 notes of 2,000 characters (6 MB); `GET /api/skills/notes/items`, read at a fixed rate with pauses (`slow.py`).
+- Container network, MTU 1500, no proxy: cut at 3 kB/s with no pause; 10 kB/s with one 55 s pause or repeated 45 s pauses. Fine: 20 kB/s steady, 50 kB/s with one 58 s pause; 30 s pauses still reading when the run ended (420 s).
+- Through Docker Desktop's published port (its proxy buffers): 3 and 10 kB/s with 45/55 s pauses completed; 20 kB/s with 55 s pauses and 10 kB/s with a 58 s pause were cut near the end.
+- Cause (inferred): progress shows only when the kernel takes more, in steps of about a third of its 512 KiB buffer. Suggest a much smaller `SO_SNDBUF` (64 KiB) or reading the kernel's unsent count, plus a test with a slow real socket.
+- Impact now is small: the page bundle (228 KB) fits in the kernel buffer; it needs a reply over about 0.7 MB.
 
-Note, not a new ID: 7 requests that send only headers (6 audio, 1 image, to the unlock route) use all 32 MiB of body room, so every other request with a body gets 503 for up to 60 s, repeatable. Accept, or count per route, when unlock exists (wave 2).
+**BS-37 low, older than round 2** (uvicorn; round 2 now bounds how long), `core/main.py:218`: WebSocket ping frames are answered into an unbounded buffer.
+- Steps: valid-Origin socket, never read, send 125-byte pings for 45 s (`pingflood.py`).
+- One socket: memory 231 to 783 MiB, another run 1,051 MiB, of 3 GiB; freed when cut, about 80 s. No OOM or restart; accumulating wave after wave did not work (peak 1,061 MiB).
+- A refused (other Origin) socket is closed at once, so a web page cannot do this. Needs a hostile local program now; in wave 2, with models loaded, memory is tighter.
+- Suggest: abort a connection whose write buffer passes a cap (for example 32 MiB) in the `counted` write wrapper.
+
+## Tried, no problem
+- Dropping the question on refused input: other Origin gets 403 before it (22 of 22); HTTP and WebSocket bad inputs answer 400/404/413 as designed; 20,000 refused texts in 6 s, health fine, no error or input text in the log.
+- Windows without Docker: 6 MB reply at 20, 50 and 500 kB/s completes.
+- By design, not a bug: 96 readers taking about 6 kB/s each still held all host connections at 60 s (89 at 100 s, 37 at 220 s).
+
+## Body limit (60 s)
+Code unchanged by round 2, not rerun: a 2 MiB image needs about 35 kB/s and 5 MiB about 87 kB/s. No page route sends either yet; recheck with wave 2 unlock.
 
 ## Not tested
-ProBook, native Linux, Tailscale, a real phone or LAN device, real sleep/wake (offline toggle only), memory with models loaded, the 90 s clip expiry, pending-commands cap, new skill refusal rules beyond the name `core` (bug-logic's area), `tests/`, browser suite.
+ProBook, native Linux host, Tailscale Serve, a real phone or real sleep/wake, wave 2 audio replies over a slow link (the 20 s ping timeout may close them; suspected only), memory with models, the test suite.
