@@ -20,6 +20,7 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | D-001 | 0 | The GitHub repo is public, but the prompt says it must be private | Make it private / keep it public | Keep it public and push to it | Archit does not expect others to use it and may make it private later | top orchestrator recommended private | Archit | Change visibility in the GitHub settings; anything already pushed may have been copied |
 | D-002 | 0 | Which commit agent worktrees start from | Remote default branch / local HEAD | Local HEAD (`worktree.baseRef: head`) | Nothing is pushed yet, so the remote has no code | top orchestrator | top orchestrator | Remove it from `.claude/settings.json` |
 | D-003 | 0 | Which email goes on commits in a public repo | Global git email / GitHub no-reply address | No-reply address, for this repo only | Keeps a work email out of public history | top orchestrator | top orchestrator | `git config --local --unset user.email` |
+| D-004 | 0 | Agents did not get `CLAUDE.md` automatically in the chain test | Copy the rules into every agent file / tell each agent to read the file first | Read the file first | One copy of the rules to maintain | build orchestrator raised it | top orchestrator | Edit the first line of each agent file |
 
 ## Model licences
 

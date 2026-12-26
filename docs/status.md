@@ -2,11 +2,11 @@
 
 Read this first after a restart.
 
-- **Wave:** 0, setting up the team
-- **Now:** agent files written, testing the chain (top > orchestrator > worker > back)
+- **Wave:** 0, requirements and shared contracts
+- **Now:** chain test passed. Quality orchestrator and accuracy agent are writing `docs/requirements.md`.
 - **Open bugs:** none, nothing is built yet
 - **Waiting for Archit:** nothing. The repo is public by their choice (D-001), so check every push for secrets and personal data.
-- **Next step:** chain test, then requirements and shared contracts
+- **Next step:** top orchestrator checks the requirements, then the build orchestrator writes `docs/contracts.md` and the repo structure
 
 ## Machine notes
 
