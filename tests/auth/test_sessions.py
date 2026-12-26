@@ -26,7 +26,7 @@ def routes(client: TestClient) -> list[tuple[str, str]]:
         found: list[tuple[str, str]] = []
         for item in items:
             if isinstance(item, APIRoute):
-                found += [(method, prefix + item.path) for method in item.methods]
+                found += [(method, prefix + item.path) for method in item.methods or ()]
             elif router := getattr(item, "original_router", None):
                 found += walk(router.routes, prefix + item.include_context.prefix)
             elif not isinstance(item, APIWebSocketRoute):

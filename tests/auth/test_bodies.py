@@ -28,6 +28,7 @@ class Server:
 
         self.checks = Checks(app, settings_for(tmp_path), SafeLogger())
         self.go = asyncio.Event()
+        self.body = b"x"
 
     def request(
         self, path: str, content_type: str, length: int, *, cookie: bool = False, method: str = "POST"
@@ -42,12 +43,13 @@ class Server:
             ]
             if cookie:
                 headers.append((b"cookie", b"jarvis_session=t"))
-            scope = {"type": "http", "method": method, "path": path, "headers": headers, "client": ("127.0.0.1", 1)}
-            scope["app"] = SimpleNamespace(state=SimpleNamespace(ready=True, pipeline=None))
+            scope: Scope = {"type": "http", "method": method, "path": path, "headers": headers}
+            state = SimpleNamespace(ready=True, pipeline=None)
+            scope.update(client=("127.0.0.1", 1), app=SimpleNamespace(state=state))
 
             async def receive() -> dict[str, Any]:
                 await self.go.wait()
-                return {"type": "http.request", "body": b"x"}
+                return {"type": "http.request", "body": self.body}
 
             async def send(message: MutableMapping[str, Any]) -> None:
                 sent.append(message)
@@ -110,30 +112,6 @@ async def test_face_uploads_have_a_small_room_of_their_own(tmp_path: Path) -> No
 
 async def test_a_pin_body_over_a_kilobyte_is_refused(tmp_path: Path) -> None:
     server = Server(tmp_path)
-    task = server.request("/api/auth/pin", "application/json", 2000)
-    checks = server.checks
-
-    async def big(scope: Scope, receive: Receive, send: Send) -> None:
-        raise AssertionError("not reached")
-
-    checks.app = big
-    server.go = asyncio.Event()
-    task.cancel()
-
-    async def receive() -> dict[str, Any]:
-        return {"type": "http.request", "body": b"x" * 1025}
-
-    sent: list[MutableMapping[str, Any]] = []
-
-    async def send(message: MutableMapping[str, Any]) -> None:
-        sent.append(message)
-
-    scope: Scope = {
-        "type": "http",
-        "method": "POST",
-        "path": "/api/auth/pin",
-        "headers": [(b"host", b"127.0.0.1"), (b"origin", ORIGIN.encode())],
-        "app": SimpleNamespace(state=SimpleNamespace(ready=True)),
-    }
-    await checks(scope, receive, send)
-    assert sent[0]["status"] == 413
+    server.go.set()
+    server.body = b"x" * 1025
+    assert await server.request("/api/auth/pin", "application/json", 1025) == 413
