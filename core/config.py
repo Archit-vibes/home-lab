@@ -49,11 +49,11 @@ class LimitsConfig(_Section):
     clip_bytes: PositiveInt = 5_242_880
     image_bytes: PositiveInt = 2_097_152
     # What clients may hold at once (BS-25). The memory arithmetic is in docs/reports/wave-1/fix1-edge.md.
-    connections: PositiveInt = 64
+    connections: PositiveInt = 96
     header_seconds: PositiveFloat = 10  # to send a request line and headers
     body_seconds: PositiveFloat = 60  # to send a whole body
     open_body_bytes: PositiveInt = 33_554_432  # declared size of all bodies being read or handled
-    sockets: PositiveInt = 32
+    sockets: PositiveInt = 64
     open_clips: PositiveInt = 4  # recording or being transcribed
     clip_open_seconds: PositiveFloat = 90  # from clip.start to clip.end
     pending_commands: PositiveInt = 256  # started over a socket and not yet answered
