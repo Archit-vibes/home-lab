@@ -26,7 +26,7 @@ export function MicView({ state, speaking, onTap }: MicViewProps) {
       >
         {listening ? "Stop and send" : "Talk"}
       </button>
-      <p role="status">{status(state, speaking)}</p>
+      <p aria-live="polite">{status(state, speaking)}</p>
     </div>
   );
 }
