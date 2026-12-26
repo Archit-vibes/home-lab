@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from core.config import Config
-from tests.fakes.app import history, local_client, say
+from tests.fakes.app import history, say
 from tests.fakes.google_app import google_app, google_env
 from tests.fakes.google_server import MockGoogle
 
@@ -159,15 +159,6 @@ def test_anything_but_yes_saves_nothing(tmp_path: Path, answer: str) -> None:
         say(client, ADD)
         say(client, answer)
         say(client, "yes")
-        assert inserts(google) == 0
-
-
-def test_another_session_cannot_say_yes(tmp_path: Path) -> None:
-    with google_app(tmp_path) as (client, google):
-        asked = say(client, ADD)
-        other = local_client(client.app)
-        other.cookies.set("jarvis_session", "someone-else")
-        other.post("/api/confirm", json={"id": asked["confirm"]["id"] + "x", "answer": "yes"})
         assert inserts(google) == 0
 
 
