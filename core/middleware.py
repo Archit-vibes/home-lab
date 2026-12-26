@@ -2,27 +2,28 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import suppress
 from urllib.parse import urlsplit
 
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from core import auth
-from core.config import Settings
+from core.config import OTHER_BODY_BYTES, Settings
 from core.context import SafeLogger
 from core.errors import error_response
 from core.peers import default_gateway, is_local_peer
 
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
 COOKIE = "jarvis_session"
-OTHER_BODY_BYTES = 64 * 1024
 EXEMPT = frozenset(
     {("GET", "/api/health"), ("GET", "/api/auth/status"), ("POST", "/api/auth/face"), ("POST", "/api/auth/pin")}
 )
 _READ_ONLY = ("GET", "HEAD")
 _CLOSE_CODES = {"locked": 4401, "bad_origin": 4403}
+_NO_FRAMING = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
 
 
 def check_stub_origins(settings: Settings) -> None:
@@ -44,6 +45,25 @@ def _body_limit(content_type: str, settings: Settings) -> int:
     kind = content_type.split("/")[0].strip().lower()
     limits = settings.config.limits
     return {"audio": limits.clip_bytes, "image": limits.image_bytes}.get(kind, OTHER_BODY_BYTES)
+
+
+def _is_api(path: str) -> bool:
+    return path == "/api" or path.startswith("/api/")
+
+
+def _declared_size(headers: Headers, limit: int) -> int:
+    """The room a body may need, before any of it is read: 0 for none, `limit` when its length is not said."""
+    if "transfer-encoding" in headers:
+        return limit
+    length = headers.get("content-length", "0")
+    return min(int(length), limit) if length.isdecimal() else limit
+
+
+async def _refuse_and_close(code: str, message: str, scope: Scope, receive: Receive, send: Send) -> None:
+    """For a body that will not be read: closing frees the connection at once."""
+    response = error_response(code, message)
+    response.headers["Connection"] = "close"
+    await response(scope, receive, send)
 
 
 async def _read_body(receive: Receive, limit: int) -> tuple[bytes, bool] | None:
@@ -68,6 +88,7 @@ class Checks:
         origin_hosts = {urlsplit(origin).hostname for origin in settings.site_origins}
         self._hosts = LOCAL_HOSTS | origin_hosts
         self._gateway = default_gateway()
+        self._held = 0  # bytes of declared bodies being read or handled
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket"):
@@ -78,6 +99,11 @@ class Checks:
         async def tracked(message: Message) -> None:
             nonlocal started
             started = True
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers.update(_NO_FRAMING)
+                # Nothing from the API is stored. The page's files may be, but are asked for again each time.
+                headers["Cache-Control"] = "no-store" if _is_api(scope["path"]) else "no-cache"
             await send(message)
 
         try:
@@ -88,7 +114,7 @@ class Checks:
                 if scope["type"] == "websocket":
                     await send({"type": "websocket.close", "code": 1011})
                 elif not started:
-                    await error_response("error", "Something went wrong.")(scope, receive, send)
+                    await error_response("error", "Something went wrong.")(scope, receive, tracked)
 
     async def _refusal(self, scope: Scope, headers: Headers) -> tuple[str, str] | None:
         """(code, message) when the request may not pass. Puts the session on `scope["state"]`."""
@@ -101,7 +127,7 @@ class Checks:
         if method not in _READ_ONLY and headers.get("origin") not in self._settings.site_origins:
             return "bad_origin", "Unknown origin."
         path = scope["path"]
-        if (path == "/api" or path.startswith("/api/")) and (method, path) not in EXEMPT:
+        if _is_api(path) and (method, path) not in EXEMPT:
             session = await auth.authenticate(HTTPConnection(scope).cookies.get(COOKIE))
             if session is None:
                 return "locked", "Unlock first."
@@ -123,11 +149,30 @@ class Checks:
         if refusal:
             await error_response(*refusal)(scope, receive, send)
             return
-        path, method = scope["path"], scope["method"]
+        path = scope["path"]
         if not scope["app"].state.ready and path.startswith("/api/") and path != "/api/health":
             await error_response("unavailable", "Jarvis is not ready.")(scope, receive, send)
             return
-        read = await _read_body(receive, _body_limit(headers.get("content-type", ""), self._settings))
+        limit = _body_limit(headers.get("content-type", ""), self._settings)
+        limits = self._settings.config.limits
+        size = _declared_size(headers, limit)
+        if size and self._held + size > limits.open_body_bytes:
+            await _refuse_and_close("unavailable", "Jarvis is busy. Try again.", scope, receive, send)
+            return
+        self._held += size
+        try:
+            await self._handle(scope, receive, send, limit)
+        finally:
+            self._held -= size
+
+    async def _handle(self, scope: Scope, receive: Receive, send: Send, limit: int) -> None:
+        """Read the body, within its size and time, and give it to the app."""
+        try:
+            async with asyncio.timeout(self._settings.config.limits.body_seconds):
+                read = await _read_body(receive, limit)
+        except TimeoutError:
+            await _refuse_and_close("bad_request", "That took too long to arrive.", scope, receive, send)
+            return
         if read is None:
             return
         body, too_large = read
@@ -150,6 +195,7 @@ class Checks:
                 status = message["status"]
             await send(message)
 
+        method = scope["method"]
         await self.app(scope, replay, watch)
         session = scope.get("state", {}).get("session")
         if session is not None and method in ("POST", "PUT", "PATCH", "DELETE") and 200 <= status < 400:

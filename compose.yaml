@@ -25,6 +25,7 @@ services:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
     mem_limit: 3g
+    memswap_limit: 3g # no swap on top: over the limit it restarts instead of crawling
     cpuset: "0-3"
     restart: unless-stopped
     healthcheck:

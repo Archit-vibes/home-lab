@@ -22,13 +22,22 @@ The speech packages are installed only in the Docker image.
 
 ```sh
 npm run build --prefix web
-uvicorn core.main:build_app --factory --no-access-log       # http://127.0.0.1:8000
+# The same flags as the Dockerfile, plus the event loop (see below). http://127.0.0.1:8000
+uvicorn core.main:build_app --factory --http core.main:Connections --ws-max-size 1048576 --no-proxy-headers --no-access-log --loop asyncio:SelectorEventLoop
 # or in Docker
 JARVIS_VERSION=$(git rev-parse --short HEAD) docker compose up -d --build
 ```
 
 Docker Engine 28 or later is needed: older ones let LAN hosts reach ports published on 127.0.0.1. Compose mounts
 `config/`, `skills/` and `personalities/` read-only, so a change there needs only `docker compose restart`.
+
+Keep `--loop asyncio:SelectorEventLoop` on Windows without Docker. Python's default loop there can leave a dropped
+connection half closed, and the server then hangs on stop ([python/cpython#160429](https://github.com/python/cpython/issues/160429);
+fixed for Python 3.14 and later, not for 3.13). If a server started without it hangs, press Ctrl+C again or end the
+process. Linux and the Docker image are not affected.
+
+The limits on connections, bodies, sockets and recordings are under `limits` in `config/jarvis.yaml`. Compose gives
+the app 3 GB and no swap: a container that passes it is killed and restarted.
 
 Settings are in `config/jarvis.yaml`; secrets go in `.env`, which is never committed. `npm run dev --prefix web`
 serves the page with live reload and passes `/api` to port 8000.
