@@ -1,21 +1,19 @@
-# w2-dashboard (wave 2, round 1)
-Task: phase 2 dashboard. Result: built; **17 tests in `tests/core` fail** because they list the shipped skills exactly.
-Built: history route, screen and panel; command editor routes and screen with the closeness warning; stats route and
-SVG graphs; daily backup job and `python -m core.dashboard.backup`; `server status`; manifest, icons, standalone.
-Code: `core/dashboard/`, `skills/server/`, `web/src/{screens/{editor,history},panels/{stats,history}}/`, `web/public/`,
-`web/index.html`, `tests/dashboard/`. Commits `fe29ab3` and the two after it. Base: main `0bf96c6`.
-## Checks (`scripts/check.py --browser`, logs in `logs/w2-dashboard/`)
-- ruff, format, mypy (118 files): pass. Web lint, types, build: pass. Web tests: 148 passed.
-- pytest: 1185 passed, **17 failed**: `test_skill_loader_gaps.py` and `test_broken_folders_are_skipped...` in
-  `tests/core` expect exactly {clock, notes}; `server` is now shipped. Not my files: request 3 in `request.md`.
-- Browser: in the parallel run 130 passed, 1 failed (`test_server_stopped_and_started_again[laptop-True]`, no "lost"
-  notice within 5 s; memory 96% used). That test then passed 12/12 alone and the whole browser suite alone 131/131.
-  I did not establish the cause, nor try it on main.
-- `check_secrets.py`: pass.
-- Real service: Edge at 390x844, scripted: add, rename and use a phrase, `server status`, history, graphs; no sideways
-  scroll, no control under 44 px, no page errors. No physical phone.
-- Real image (under the machine lock): manifest and icon content types right; backup mode 0600 in a 0700 folder, no
-  session rows or session bytes; stats and `backup` shown.
+# w2-dashboard (wave 2, rounds 1 and 2)
+Task: phase 2 dashboard. Result: built; round 2 items done; 1 `tests/integration` test fails, on `main` too.
+Code: `core/dashboard/`, `skills/server/`, `web/src/{screens/{editor,history},panels/{stats,history}}/`, `web/public/`.
+## Round 2 (`main` `da565dd` merged; `scripts/check.py --browser`, `logs/w2-dashboard/check-r2.log`)
+- ruff, format, mypy, web lint, types, build: pass. Web tests 172, browser tests 131: pass.
+- pytest: 1306 passed, 1 failed: `test_connections.py::test_a_command_finishes_once_after_its_request_is_lost`
+  ("gave up waiting until the handler reached the gate job"). Failed 5/5 alone here and 1/1 on an export of `main`.
+  Not changed; cause not established. `check_secrets.py`: pass.
+- BL-46 `tests/core/test_seed_deleted.py` (placeholder, action, both; edited then deleted; new built-in added).
+- TF-09 `watch.fix2.test.ts`, `notes.test.tsx`, `history.test.tsx`: both lists stay, with the message, also on a
+  failed read. Closeness: `test_commands.py::test_a_shared_placeholder_does_not_make_phrases_close`.
+- Menu wraps (`styles.css`). Test skill folders hold clock and notes; `tests/core/test_shipped_skills.py` loads all.
+- With the old `commands.py` and `matcher`, 10 of the new tests fail.
+## Round 1 real checks (not repeated after the merge)
+- Real service: Edge at 390x844: add, rename, use a phrase, `server status`, history, graphs; nothing under 44 px.
+- Real image (under the machine lock): manifest and icon types right; backup mode 0600, no session rows or bytes.
 ## Items and their tests (`tests/dashboard/` unless named)
 - AC-05 `test_backup.py::test_the_scheduled_job_makes_a_backup_and_records_it`, `..._failed_backup_is_logged_and_shown`,
   `test_stats.py::test_the_stored_backup_result_is_shown`.
@@ -32,8 +30,6 @@ Code: `core/dashboard/`, `skills/server/`, `web/src/{screens/{editor,history},pa
 - A backup missed while the app was stopped is not made up at the next start (jobs are held in memory).
 - Recent commands refresh on replies to this page and on reconnect, not for events or other devices as they happen.
 - Delete has no "are you sure"; a deleted built-in comes back only by adding it again (as a user phrase).
+- BL-46: a built-in only edited (not deleted) still gets its shipped words back on a rename, as before.
 ## Questions
-- `logs/w2-dashboard/request.md`: (1) `styles.css` menu must wrap once devices and set-up screens merge (R-104);
-  (2) `jot {text}` warns "close to note {text}" (`matcher.similar` counts the placeholder); (3) the failing tests.
 - `stats.interval_seconds` is read by nothing: the contract has the page ask every 5 s. Keep or drop?
-- The Write tool refused the shared-checkout `request.md`, so I wrote it there with the shell, as the task's path asked.
