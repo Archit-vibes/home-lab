@@ -1,7 +1,7 @@
 # Bugs
 
 Wave 0, judged at `882922c`; line numbers are that commit's. C = `docs/contracts.md`. Owner `build` = build orchestrator. "seen" = quality reproduced it by running; "read" = design reading, nothing run. Status "fixed" = fix text seen at `e5434ab` and retested by the finder on paper.
-Wave 1, judged at `179e4f0`; the rows added then are at the end, highest first. No critical or high bug is open.
+Wave 1, judged at `179e4f0`; rows added then follow the wave 0 rows. Rows found in the retest of fix round 1 are last, highest first, with line numbers at `e677e60`. No critical or high bug is open.
 
 | ID | Severity | File:line | Status | Owner | Problem and smallest fix |
 | --- | --- | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ Wave 1, judged at `179e4f0`; the rows added then are at the end, highest first. 
 | BL-17 | medium | C:299 | closed; recheck wave 2 voice | build | Clip length includes silence, so a lone yes often passes the 1.0 s rule (read). "clip_seconds is the duration of detected speech." |
 | BS-02 | medium | C:312 | closed | build | Unbounded request bodies (seen). Sizes capped at e5434ab; still add "counted while streaming, also without Content-Length, before parsing". |
 | BS-03 | medium | C:313 | contract fixed; recheck code wave 2 unlock | build | Face unlock has no attempt limit (read). "Failed face tries count and lock like PIN tries, own counter; one face request at a time." |
-| BS-04 | medium | core/audio.py:42 | fixed, needs retest (8eb1479) | build | Audio limit is tested after a whole frame is resampled: a 757-byte mp4 peaks near 1.8 GB (seen; decode() has no caller until wave 2). Refuse odd sample rates or test before resampling. 12 MP image rule: recheck wave 2. |
+| BS-04 | medium | core/audio.py:42 | closed (8eb1479) | build | Audio limit is tested after a whole frame is resampled: a 757-byte mp4 peaks near 1.8 GB (seen; decode() has no caller until wave 2). Refuse odd sample rates or test before resampling. 12 MP image rule: recheck wave 2. |
 | BS-05 | medium | C:215 | closed | build | uvicorn logs exception messages (seen). Still add "the gate catches and does not re-raise, HTTP and WebSocket; uvicorn, asyncio and apscheduler records drop exception text"; list code `error` 500. |
 | BS-07 | medium | C:173 | closed | build | Private words enter history through suggestion, unknown, BadArgs and event results (read). "These store no heard words for private or unknown input; events take private: true." |
 | BS-08 | medium | C:482 | contract fixed; recheck code wave 2 google | build | Google sign-in's loopback port cannot be reached in the container (read). State the run command, bind 0.0.0.0 inside and publish 127.0.0.1:8765:8765. |
@@ -63,26 +63,37 @@ Wave 1, judged at `179e4f0`; the rows added then are at the end, highest first. 
 | BS-13 | low | C:518 | contract fixed; recheck code wave 4 | build | Docker before 28 lets LAN hosts reach 127.0.0.1 ports; e5434ab covers only the stub period. "Deployment requires Docker Engine 28+; deploy.sh checks." |
 | BS-14 | low | compose.yaml:18 | closed | build | No log rotation, pids_limit, no-new-privileges or cap_drop. Add them. |
 | BS-15 | low | .dockerignore:3 | closed | build | Gitignored keys, tokens or databases under core/, config/, web/ enter the image. Exclude them. |
-| BL-31 | medium | web/src/panels/command/conversation.ts:74 | fixed, needs retest (0c0edfb) | build | (= TU-01) A late reply to an older command removes Yes and No while the server still holds the question. Only a reply to a newer input may clear them. |
-| BL-39 | medium | core/db/__init__.py:78 | fixed, needs retest (8eb1479) | build | (= TI-01) A transaction cancelled as it begins leaves the connection inside it; every later save is lost at stop. No shipped code does this yet; wave 2 PIN could. Roll back on cancel. |
-| BL-40 | medium | core/app.py:168 | fixed, needs retest (db333f6) | build | A skill router startup hook that raises, or skills whose phrases start with both personality names, stop the whole app (R-008); a migration holding COMMIT leaves half its tables. Skip that skill. |
-| BS-24 | medium | core/skills/loader.py:63 | fixed, needs retest (db333f6) | build | A skill folder named core shares core's migration record; from the second start the app never starts, even with the folder removed. Refuse the name. |
-| BS-25 | medium | core/middleware.py:49 | fixed, needs retest (b3c8f43, 726599f) | build | No cap on connections or open bodies and no read timeout: 300 unfinished 5 MB requests held 1.8 of 3 GiB, none closed (OOM kill not seen). Limit concurrency and add a body timeout. |
-| TF-01 | medium | web/src/panels/command/CommandView.tsx:24 | fixed, needs retest (0c0edfb) | build | After about 15 commands the text box, Yes and No are below the screen (phone and laptop). Scroll the list or keep the form in view. |
-| AC-16 | low | core/matcher/scoring.py:28 | fixed, needs retest (2d42817) | build | Typed 'note ... and then' stores 'and then' (R-015, D-017 say only outer spaces go). Keep marks that have a space on both sides. |
-| BL-32 | low | core/skills/loader.py:112 | fixed, needs retest (db333f6) | build | 'note {name}' is accepted beside 'note {text}', and then 'note buy milk' only suggests. Treat it as a duplicate phrase. |
-| BL-33 | low | core/pipeline.py:311 | fixed, needs retest (2d42817) | build | If the history write fails, the reply is 500 although the action ran (a retry repeats it) or the question stays pending unseen. |
-| BL-34 | low | core/history.py:16 | fixed, needs retest (2d42817, b3c8f43) | build | (= TU-03, TI-02, TI-03, BS-29) Text or a WebSocket id with a lone surrogate gives 500, a lost answer or a closed socket. Answer bad_request. |
-| BL-35 | low | core/pipeline.py:292 | fixed, needs retest (2d42817) | build | A yes after the event time has passed still runs it (D-015). Recheck the time on yes (needed by wave 2 calendar). |
-| BL-36 | low | core/matcher/scoring.py:37 | fixed, needs retest (2d42817) | build | 'write own books' and 'write town planning is hard' save a note; allowed by contracts section 6. Needs a decision: exact fixed words before free text. |
-| BL-37 | low | core/matcher/daytime.py:39 | fixed, needs retest (2d42817) | build | '5th march', 'march 5th', '12 noon', '5.30 pm', 'next friday' are refused. Not in the contract list; speech-to-text output not tested. |
-| BL-38 | low | skills/notes/handler.py:25 | fixed, needs retest (db333f6) | build | (= TU-02) read_count 0 says there are no notes; 'x' or null fails at run time. Check at start. |
-| BS-26 | low | Dockerfile:43 | fixed, needs retest (b3c8f43) | build | FORWARDED_ALLOW_IPS=* in .env lets another container pose as loopback (403 becomes 200). Add --no-proxy-headers. |
+| BL-31 | medium | web/src/panels/command/conversation.ts:74 | closed (0c0edfb) | build | (= TU-01) A late reply to an older command removes Yes and No while the server still holds the question. Only a reply to a newer input may clear them. |
+| BL-39 | medium | core/db/__init__.py:78 | closed (8eb1479) | build | (= TI-01) A transaction cancelled as it begins leaves the connection inside it; every later save is lost at stop. No shipped code does this yet; wave 2 PIN could. Roll back on cancel. |
+| BL-40 | medium | core/app.py:168 | closed (db333f6) | build | A skill router startup hook that raises, or skills whose phrases start with both personality names, stop the whole app (R-008); a migration holding COMMIT leaves half its tables. Skip that skill. |
+| BS-24 | medium | core/skills/loader.py:63 | closed (db333f6) | build | A skill folder named core shares core's migration record; from the second start the app never starts, even with the folder removed. Refuse the name. |
+| BS-25 | medium | core/middleware.py:49 | closed (b3c8f43, 726599f) | build | No cap on connections or open bodies and no read timeout: 300 unfinished 5 MB requests held 1.8 of 3 GiB, none closed (OOM kill not seen). Limit concurrency and add a body timeout. |
+| TF-01 | medium | web/src/panels/command/CommandView.tsx:24 | closed (0c0edfb) | build | After about 15 commands the text box, Yes and No are below the screen (phone and laptop). Scroll the list or keep the form in view. |
+| AC-16 | low | core/matcher/scoring.py:28 | closed (2d42817) | build | Typed 'note ... and then' stores 'and then' (R-015, D-017 say only outer spaces go). Keep marks that have a space on both sides. |
+| BL-32 | low | core/skills/loader.py:112 | closed (db333f6) | build | 'note {name}' is accepted beside 'note {text}', and then 'note buy milk' only suggests. Treat it as a duplicate phrase. |
+| BL-33 | low | core/pipeline.py:311 | closed (2d42817) | build | If the history write fails, the reply is 500 although the action ran (a retry repeats it) or the question stays pending unseen. |
+| BL-34 | low | core/history.py:16 | closed (2d42817, b3c8f43) | build | (= TU-03, TI-02, TI-03, BS-29) Text or a WebSocket id with a lone surrogate gives 500, a lost answer or a closed socket. Answer bad_request. |
+| BL-35 | low | core/pipeline.py:292 | closed (2d42817) | build | A yes after the event time has passed still runs it (D-015). Recheck the time on yes (needed by wave 2 calendar). |
+| BL-36 | low | core/matcher/scoring.py:37 | closed (2d42817) | build | 'write own books' and 'write town planning is hard' save a note; allowed by contracts section 6. Needs a decision: exact fixed words before free text. |
+| BL-37 | low | core/matcher/daytime.py:39 | closed (2d42817) | build | '5th march', 'march 5th', '12 noon', '5.30 pm', 'next friday' are refused. Not in the contract list; speech-to-text output not tested. |
+| BL-38 | low | skills/notes/handler.py:25 | closed (db333f6) | build | (= TU-02) read_count 0 says there are no notes; 'x' or null fails at run time. Check at start. |
+| BS-26 | low | Dockerfile:43 | closed (b3c8f43) | build | FORWARDED_ALLOW_IPS=* in .env lets another container pose as loopback (403 becomes 200). Add --no-proxy-headers. |
 | BS-27 | low | core/peers.py:30 | open | build | Any container on this computer reaches the unlocked app through host.docker.internal (Docker Desktop). Accept until wave 2 unlock. |
-| BS-28 | low | core/logs.py:24 | fixed, needs retest (8eb1479) | build | warnings.warn and a thread exception write the full message, user words included, to the log. No shipped code does it. |
-| BS-30 | low | .dockerignore:19 | fixed, needs retest (b3c8f43) | build | Key files, .p12, prod.env, database copies, photos and .npy under core/ or config/ enter the image; .gitignore misses some too. |
-| BS-31 | low | core/middleware.py:76 | fixed, needs retest (b3c8f43) | build | No frame-ancestors or X-Frame-Options and no Cache-Control: no-store (absent, seen; clickjacking not tried). |
-| BS-32 | low | core/middleware.py:70 | fixed, needs retest (b3c8f43) | build | Suspected, by reading: run outside Docker on Linux the router is the gateway and is trusted. |
-| TF-02 | low | core/ws.py:111 | fixed, needs retest (b3c8f43) | build | A command over 13,000 characters is answered with an empty id, so its entry shows '...' for good. |
-| TF-03 | low | README.md (plain uvicorn command) | fixed, needs retest (b3c8f43) | build | Windows without Docker: the server can hang on stop after a dropped connection (test-functional, 6 of 25; not reproduced by quality). |
-| TI-04 | low | core/ws.py:110 | fixed, needs retest (b3c8f43) | build | 2,000 emoji sent as JSON escapes are too_large on the WebSocket but accepted over HTTP. Browsers send them unescaped. |
+| BS-28 | low | core/logs.py:24 | closed (8eb1479) | build | warnings.warn and a thread exception write the full message, user words included, to the log. No shipped code does it. |
+| BS-30 | low | .dockerignore:19 | closed (b3c8f43) | build | Key files, .p12, prod.env, database copies, photos and .npy under core/ or config/ enter the image; .gitignore misses some too. |
+| BS-31 | low | core/middleware.py:76 | closed (b3c8f43) | build | No frame-ancestors or X-Frame-Options and no Cache-Control: no-store (absent, seen; clickjacking not tried). |
+| BS-32 | low | core/middleware.py:70 | closed (b3c8f43) | build | Suspected, by reading: run outside Docker on Linux the router is the gateway and is trusted. |
+| TF-02 | low | core/ws.py:111 | closed (b3c8f43) | build | A command over 13,000 characters is answered with an empty id, so its entry shows '...' for good. |
+| TF-03 | low | README.md (plain uvicorn command) | closed (b3c8f43) | build | Windows without Docker: the server can hang on stop after a dropped connection (test-functional, 6 of 25; not reproduced by quality). |
+| TI-04 | low | core/ws.py:110 | closed (b3c8f43) | build | 2,000 emoji sent as JSON escapes are too_large on the WebSocket but accepted over HTTP. Browsers send them unescaped. |
+| TF-05 | medium | web/src/styles.css:54 | being fixed, round 2 | build | With the replies scrolled up, a sent command's reply stays out of sight, and Yes and No show without their question. Go to the end on send. |
+| BL-41 | low | core/pipeline.py:208 | being fixed, round 2 | build | A failed active-name write (database locked over 5 s) answers 500, runs nothing and drops the pending question. Log it and go on. |
+| BL-42 | low | core/skills/__init__.py:54 | being fixed, round 2 | build | A skill whose check_config raises SystemExit stops the app (contrived). Treat it like other exceptions. |
+| BL-43 | low | core/commands.py:48 | being fixed, round 2 | build | A skill renaming a placeholder loses its phrase for good: the stale row blocks the new one. Let a row that no longer validates be replaced. |
+| BL-44 | low | core/personalities/loader.py:108 | being fixed, round 2 | build | Fresh database, skill phrase `yuki report`: the Yuki personality is dropped instead of the skill. The personality wins (D-059). |
+| BS-33 | low | core/main.py:54 | being fixed, round 2 | build | A client that sends and never reads is never timed out: 96 pipelining connections lock everyone out, health still passes. Add a write deadline. Re-rank when other devices can connect (wave 2). |
+| BS-34 | low | web/src/api/socket.ts:198 | being fixed, round 2 | build | On close 1013 or 1011 the page reconnects every second for ever and Notes shows nothing wrong. Wait 10 s and say it is busy. |
+| BS-35 | low | .gitignore | being fixed, round 2 | build | token.pickle, credentials, .netrc, .envrc, database dumps, logs, mail files, PDFs and some media still get into git and the image. Add those this project can produce. |
+| TF-04 | low | web/src/panels/command/conversation.ts:111 | being fixed, round 2 | build | (= BL-45) The page treats a refused input as newer, the server never saw it: Yes and No vanish or never show, and a typed yes still runs the question. Server and page must agree. |
+| TF-06 | low | web/src/styles.css:54 | being fixed, round 2 | build | From the 10th entry the list numbers are cut off at the left. |
+| TF-07 | low | web/src/styles.css:58 | being fixed, round 2 | build | Phone on its side with a question open: the text box is partly or fully below the screen (reachable by scrolling). |

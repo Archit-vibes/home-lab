@@ -1,40 +1,40 @@
-# Quality orchestrator, wave 1
+# Quality orchestrator, wave 1: retest of fix round 1
 
-Task: retest the wave 0 fixes and test wave 1 on `main`, product code at `179e4f0`.
-Result: no critical or high bug open. Tests do **not** pass, so wave 1 cannot be tagged.
-Workers: [bug-logic](bug-logic.md), [bug-security](bug-security.md), [test-unit](test-unit.md),
-[test-integration](test-integration.md), [test-functional](test-functional.md), [accuracy](accuracy.md). List: [bugs.md](../../bugs.md).
+Result: every row retested is closed; 11 new rows (1 medium, 10 low) are being fixed in round 2. No critical or high bug
+is open. Every wave 0 and wave 1 requirement passes or is excused by a decision.
+Workers: [bug-logic](bug-logic.md), [bug-security](bug-security.md), [test-functional](test-functional.md),
+[test-integration](test-integration.md), [accuracy](accuracy.md). List: [bugs.md](../../bugs.md).
 
-## Findings
-- Retest of 58 wave 0 rows: 39 closed by running them, 18 "contract fixed" (wave named per row), 1 still open (BS-04).
-- Medium (7): BL-31 late reply removes Yes and No. BL-39 cancelled transaction loses every later save (no shipped code
-  does it). BL-40 some skill folders still stop the app (R-008 passes its written cases only). BS-04 tiny audio file
-  peaks near 1.8 GB (no caller until wave 2). BS-24 a skill folder named `core` stops the app for good. BS-25 no cap on
-  connections or bodies (this machine only until wave 2). TF-01 box, Yes and No go below the screen.
-- Low: 17, see bugs.md.
-## Confirmed by me
-Reproduced every open row except TF-03 (seen by test-functional only) and BS-32 (by reading). Merged: TU-01 into
-BL-31; TI-01 into BL-39; TU-02 into BL-38; TU-03, TI-02, TI-03, BS-29 into BL-34. Closures rest on the finders' retests.
-The auth stub was not reachable from LAN addresses (bug-security); other containers on this computer can reach it (BS-27).
+## Bugs
+- Closed: the 23 rows marked "needs retest" (the build report says 24; bugs.md held 23). The three finders closed 21;
+  AC-16 (accuracy) and TI-04 (test-integration) were retested in this run.
+- New: TF-05 medium (scrolled-up replies: Yes and No show without their question); BL-41 to BL-44, BS-33 to BS-35, TF-04,
+  TF-06, TF-07 low. BL-45 is merged into TF-04: the page counts a refused input as newer, though the server never saw it.
+- BS-33 should be ranked again in wave 2, when other devices can reach the site.
+- Still open besides round 2: BS-27 (accepted until wave 2, D-056). "Contract fixed" rows wait for their waves.
+- Closures rest on the retesters' runs; I did not repeat them. The TF-04 merge is from reading `conversation.ts`.
 
-## Final run (`scripts/check.py --docker`, at `1fbb4e2`; log `logs/w1q-orch/check.log`)
-- Passed: image build, speech imports and audio, healthy, health and page, lint, format, mypy, web lint, types, build.
-- **Failed:** pytest 861 passed, 7 failed (BL-38, BL-34, TI-04, BL-39); web tests 99 passed, 1 failed (BL-31).
-- Browser suite (`python -m pytest -m browser`, separate): 109 passed, 7 failed (TF-01, TF-02).
-- All 15 failures are left failing. BL-40, BS-04, BS-24, BS-25 have no test yet; their fixes need one.
+## Round 1 test changes against the decisions
+`tests/core/test_daytime_gaps.py`, `test_matcher.py`, `tests/browser/conftest.py`: nothing dropped without a reason, nothing
+to restore. "12 noon", "5th March" (D-055), "note - buy milk" (D-054) and "pln dentist" (D-053) changed with their decisions,
+and `test_fix1_logic.py` covers the new behaviour. `conftest.py` only lets `check.py` hand over the page it just built.
 
-## Doubts for the top orchestrator
-| Item | Recommendation and reason | Undo |
-| --- | --- | --- |
-| BL-36: "write own books" saves a note | Exact fixed words for phrases that take free text; a wrong note is worse than asking again. Changes D-017's typo tolerance for these | Easy |
-| AC-16: "note ... and then" loses "..." | Fix: keep marks that stand apart; Archit asked for text exactly as typed | Easy |
-| BS-27: other local containers reach the unlocked app | Accept until the wave 2 unlock and record it | Easy |
-| R-155 partial: first push predates the secrets script | Accept as excused; it cannot be redone, and later history scans pass | Easy |
-| Notes screen keeps "Can't reach Jarvis." after the server is back; favicon 404 | Fix the first with the next web change; icons come with R-110 | Easy |
-| Contracts section 13 lacks the `browser` pytest marker | Build orchestrator adds it | Easy |
+## Faster tests (test-integration, commit 42548a5)
+Full suite at `-n 8`, quiet laptop: 68.7 and 70.4 s before; 56.9, 60.3 and 61.8 s after. Loaded: 116 s after.
+1041 passed before and after. I read the diff's removed assertions (renamed to the shared server) and reran
+`tests/integration` on main: 109 passed. accuracy's probes overlapped about 2 minutes of the timing window; the three
+quiet runs agree, so they were not repeated. Next gain is test setup in `tests/core` (build team).
+
+## Requirements
+Wave 1: 23 pass. Wave 0: 5 pass; R-155 partial, excused (D-057). No pass condition waits on round 2. Related open rows:
+R-008 (BL-42 goes against its title), R-012 (TF-04), R-102 (TF-05, TF-04, TF-06, TF-07).
+
+## Runs
+`check.py --browser` at `e677e60` (accuracy): 1041 pytest, 107 web, 120 browser, 0 failed. Secrets check: passed.
 
 ## Not tested
-iPhone and Safari; the ProBook; native Linux Docker; a second machine on the LAN or Tailscale; voice, face and speech
-models on real input; Google, Home Assistant, WiZ (later waves); cron events; disk full; power loss; SIGTERM on Linux;
-locked sessions (stub); parallel PIN (no code); backup and rollback (not built); an actual
-out-of-memory kill; README on a clean machine; browser tests without Edge; test timings measured alone.
+Round 2 fixes; Docker and port 8000 in the last retest step (build team needs them; container evidence for requirements is
+from `179e4f0`); full suite on main with 42548a5; iPhone, Safari, ProBook, native Linux, Tailscale, LAN device; voice and
+face models; Google, Home Assistant, WiZ; cron events; disk full; power loss; README on a clean machine.
+Integration servers run without the Dockerfile's connection, frame size and proxy flags (also in `test_entry_point.py`), so
+those limits are covered only by bug-security's container retest and the build team's tests.

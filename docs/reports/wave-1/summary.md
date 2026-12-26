@@ -21,11 +21,10 @@ Fix round 1:
 
 ## Quality
 
-- No critical or high bug open. 7 medium (BL-31, BL-39, BL-40, BS-04, BS-24, BS-25, TF-01) and 17 low: [bugs.md](../../bugs.md).
-- Wave 0 retest: 39 closed, 18 contract fixed (code to recheck later), BS-04 still open.
-- Requirements: wave 1 has 22 pass and 1 partial (R-015); wave 0 all pass but R-155 partial.
-- Tests fail: pytest 861 passed, 7 failed; web 99 passed, 1 failed; browser 109 passed, 7 failed. Docker image builds
-  and is healthy.
-- Tags: wave 0 can be tagged once R-155 is accepted as excused. Wave 1 cannot, until the failing tests are fixed.
-- Not tested: iPhone, ProBook, native Linux Docker, LAN and Tailscale, speech and face models, outside services, cron
-  events, README on a clean machine. Full list and doubts: [quality-orchestrator.md](quality-orchestrator.md).
+- Fix round 1 retested: all 23 rows marked for retest are closed. New: 1 medium (TF-05) and 10 low, being fixed in round 2.
+  No critical or high bug open. BS-27 stays open (D-056): [bugs.md](../../bugs.md).
+- Requirements: every wave 0 and wave 1 requirement passes, except R-155, excused by D-057. None waits on round 2.
+- Tests at `e677e60`: 1041 pytest, 107 web, 120 browser, 0 failed. The Python suite went from about 70 s to 60 s at `-n 8`.
+- Tags: nothing in the requirements blocks wave 0 or wave 1; round 2 is still to be retested.
+- Not tested: round 2, Docker in the last step, iPhone, ProBook, native Linux, LAN and Tailscale, speech and face models,
+  outside services, cron events, README on a clean machine. Full list: [quality-orchestrator.md](quality-orchestrator.md).

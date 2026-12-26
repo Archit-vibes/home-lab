@@ -1,36 +1,39 @@
-# Wave 1 quality: parts together (test-integration)
+# Wave 1 quality: parts together (test-integration), fix round 1 retest 2
+**Tasks:** A, retest TI-04. B, make the Python suite finish sooner by changing `tests/integration/` only (commit 42548a5).
+**Result:** A, TI-04 can be closed. B, the suite went from about 70 s to about 60 s on a quiet laptop; no test or assertion was removed.
 
-**Task:** wave 1 parts together over real HTTP and WebSocket against a real server process, product code at 179e4f0.
-**Result:** 109 tests added in `tests/integration/`; 104 pass, 5 fail on 4 bugs (1 medium, 3 low). They stay failing.
+## A. TI-04 (real server process, code at a37af1f)
+- `test_escaped_text_...` passes. By hand, escaped and unescaped: 2,000 characters accepted and 2,001 refused as `too_large`,
+  the same over WebSocket and HTTP. Also right: escaped quotes, Hindi, mixed text, half an emoji (`bad_request`).
+- Junk that is not JSON is still refused. The socket stayed open every time.
 
-## Runs (Windows laptop, other agents running too)
-- Final code, `pytest tests/integration`: 4 runs (three `-n 4`, one `-n 8`), each 104 passed, the same 5 failed; 38-76 s.
-- ruff, format and mypy pass on my files. No server process was left after runs with failures.
-- An earlier version failed twice at random ("disk I/O error"): the test read the database before a killed server was
-  fully gone. Fixed in d22e5e1; the two tests affected then passed 48 of 48 runs under load.
+## B. What changed
+- 27 more tests use a shared server: one per worker, put back to its first state after each test (tables, gates, sockets,
+  open question). A test that leaves it unwell fails itself, and after any failure the server is replaced. I checked this with
+  throwaway tests that left a handler waiting, killed the server, or failed.
+- Restart, crash, load, limit and own-config tests keep their own server.
+- Splitting files would not help: xdist's default `load` mode deals out runs of neighbouring tests and ignores files. One
+  worker got most of the slow ones, so `tests/integration/conftest.py` now spreads them among this folder's own places.
 
-## Covered
-- Typed commands on both paths, 80 at once; slow handlers; two sockets; events every second.
-- Skills folder: added, removed, put back, broken, failed migration. Personalities: switch, add, rename, remove.
-- Confirmations on every path pair, 8 yeses at once, expiry, voiding, lost connection.
-- Kill mid-command, mid-transaction, mid-question and under load; orderly stop. Integrity check passed, nothing ran twice.
-- Resets, half requests, bad origin, host, frames and bodies, limits, no typed words in the log.
-- `ctx.http` offline, slow, 401, redirect, bad data, cut halfway: passed with a test service (a local mock).
-- The Dockerfile's uvicorn command (on 127.0.0.1). Other tests use `serve.py`: same app, own folders and port.
+## Times: full suite, `-n 8 -vv --durations=0`, own worktrees at a37af1f, 1041 passed and 0 failed in every run
+| | Before | Final version |
+| --- | --- | --- |
+| Quiet at the start (CPU 2-3%) | 68.7, 70.4 s | 56.9, 60.3, 61.8 s |
+| Other agents' tests running (CPU 37-74%) | 151.4, 108.5 s | 116.1 s |
+- The loaded runs had different loads, so don't compare them. Other agents ran core and browser tests in the window; some
+  core test processes were also there at the start of 4 of the 5 quiet runs, using little CPU. Sharing alone, without spreading: 110.8 s, loaded.
+- Collected: 1041 before and after (109 mine, same test ids; 191 lines with an assertion in both).
+- Order: my folder passed reversed and in 2 shuffled orders (`-n 6`), and in one process. The full suite was not shuffled.
+- On main at 8d9581d plus my change: `tests/integration` 109 passed; ruff, format and mypy pass. Full suite not run there
+  (8d9581d and a37af1f differ in docs only). Logs: `logs/fix1rt2-integ/`.
 
+## For the build team (not changed by me)
+- Most time left outside my folder: `tests/core/test_pipeline.py` 28 s of worker time, nearly all setup (about 0.5 s a test),
+  `tests/scripts/test_check_secrets.py` 24 s, `test_fix1_logic.py` 19 s (nearly all setup). A cheaper setup there is the next gain.
+- Test gap: my servers run without the Dockerfile's `--http core.main:Connections`, `--ws-max-size` and `--no-proxy-headers`, also
+  in `test_entry_point.py`, which says it runs that command. Connection caps and header deadlines are not covered in my folder. I can add them next.
 ## Bugs
-| ID | Severity | File:line | Repro; result; expected; test |
-| --- | --- | --- | --- |
-| TI-01 (= BL-39, now shown on a real server) | medium | core/db/\_\_init\_\_.py:78 | A skill cancels its own transaction as it begins (`asyncio.timeout`), then "note after" says "Noted."; kill or stop the server: the note is gone, as is all else written since. No shipped skill does this today. Expected: rolled back, later writes kept. `test_a_transaction_given_up_early_...` |
-| TI-02 | low | core/ws.py:102 | WebSocket `id` of `"\ud83d"` (half an emoji): a command gets no answer (the note is saved); a bad message closes the socket with 1011. Expected: `bad_request`, socket open. The page's own ids (`c1`) never do this. 2 tests, `..._id_...` |
-| TI-03 (= BL-34, TU-03) | low | core/history.py:16 | POST `/api/command` with `"note \ud83d"`: 500. Expected 400. `test_text_that_cannot_be_encoded_...` |
-| TI-04 | low | core/ws.py:110 | 2,000 characters of emoji sent as JSON escapes: `too_large` on the WebSocket, accepted over HTTP. An escaped emoji takes 12 characters, not 6. Browsers send emoji unescaped, which passes. `test_escaped_text_...` |
-
-## Seen, no test
-- BL-33 agrees: with history writes made to fail, "note x" is saved but answered 500, so a retry would save it twice.
-- An orderly stop waits for a running command without limit; Docker kills after 10 s by default (read, not run).
-- Windows only: a reset before a connection is accepted ends the server's listener (seen; cause in asyncio suspected).
-
+TI-01, TI-02, TI-03: closed earlier, their tests pass. TI-04 (low, core/ws.py): fixed in b3c8f43, retest passed. No new bugs.
 ## Not tested
-Google, Home Assistant, speech (later waves); Linux, Docker, SIGTERM (stops here go through `serve.py`), a real browser,
-cron events, disk full, power loss (a killed process is not that), locked sessions (the auth stub lets everyone in).
+Google, Home Assistant, speech (later waves); Linux, Docker, SIGTERM, a real browser here, disk full, power loss. `ctx.http`
+offline, slow, 401, bad data and cut halfway: passed with a test service.
