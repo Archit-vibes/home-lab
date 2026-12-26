@@ -8,7 +8,7 @@
 - Checked on merged `main`: 104 pytest and 6 web tests, 0 failed; lint, types, web build; Docker image built,
   health and page 200; secrets check passed on all history.
 - Open: D-035 (InsightFace licence; recommend YuNet + SFace), G-25 (Google Personal mode), R-125 (WiZ firmware risk).
-- Not tested: models, Google, Home Assistant, real devices. Left alone: untracked `h.text`.
+- Not tested: models, Google, Home Assistant, real devices. `h.text` was not in the folder during this run.
 
 ## Quality
 
