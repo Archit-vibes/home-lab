@@ -3,7 +3,6 @@
 **Task:** use the running site at iPhone (390x844, touch) and laptop (1366x768) size, main at 179e4f0.
 **Result:** 116 browser tests: 109 pass, 7 fail on two real bugs (TF-01, TF-02). Three full runs, the same 7 each time.
 Passed with a test service: the real app and page, with two test skills added beside the shipped ones.
-
 ## Files
 - `tests/browser/` (new folder). Commits abb621e, 097b0b5, 24b62bc.
 - `pyproject.toml`, `requirements-dev.lock`: `playwright==1.66.1` (dev only, not in the image); marker `browser`, off by default.
@@ -13,11 +12,9 @@ Passed with a test service: the real app and page, with two test skills added be
 **TF-01, medium.** `web/src/panels/command/CommandView.tsx:24` (list above the form, nothing scrolls). After about 15
 short commands on the iPhone size each reply pushes the text box, and Yes and No, below the screen. Repro: 14 times `note x`,
 then a command that asks; the question shows but its buttons do not. Test: `test_reply_and_box_stay_in_view` (3 of 4 fail).
-
 **TF-02, low.** `core/ws.py:111`, shown at `web/src/panels/command/conversation.ts:76`. A command over 13,000 characters is
 answered with an empty id, so its own entry shows "..." for good and "That is too large." appears as a separate entry.
 Repro: paste `note ` plus 13,100 letters, Send. 2,001 characters is fine. Test: `test_too_long_input` (4 of 6 fail).
-
 **TF-03, low, Windows without Docker only.** Python's default Windows loop can hang at shutdown after a browser drops a
 connection: 6 of 25 stops hung, 0 of 25 with the selector loop. The cause is in Python's asyncio, not Jarvis; the README's
 plain `uvicorn` command is affected. No test; the browser tests use the selector loop. Linux not tried.
