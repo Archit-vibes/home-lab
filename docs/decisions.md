@@ -54,6 +54,7 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | D-033 | 0 | G-31 Home Assistant networking | Bridge network / host network | Bridge network, port on 127.0.0.1, WiZ devices added by IP address. Try it early with the simulator | Keeps the 127.0.0.1 rule | accuracy agent | top orchestrator | Medium |
 | D-034 | 0 | G-32 GitHub account | Record it / leave it | Agents never push and never change git identity; only the top orchestrator pushes, as Archit-vibes | Later agents don't see the chat | accuracy agent | top orchestrator | Easy |
 | D-035 | 0 | G-33 Face model licence | Check, then keep InsightFace / another model | Keep InsightFace for now. The builder checks and records the licence before use, and never commits or ships the model. If it does not allow personal use, send it back up | Design doc's pick | accuracy agent | top orchestrator | Medium: enrol again |
+| D-036 | 0 | Orchestrators hand back to the top whenever they pause for a worker | Top resumes them each time / they wait on a marker file | Wait on a marker file in `logs/done/` | Fewer hand-backs, and no half-finished reports | top orchestrator | top orchestrator | Edit the two orchestrator files |
 
 ## Still open
 
