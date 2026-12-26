@@ -1,24 +1,13 @@
 import { useEffect, useState } from "react";
+import { socket } from "../../api/socket";
 import type { ScreenDef } from "../../registry";
 import { listNotes } from "./api";
 import { NotesView, type NotesState } from "./NotesView";
+import { watchNotes } from "./watch";
 
 function Notes() {
   const [state, setState] = useState<NotesState>(null);
-  useEffect(() => {
-    let shown = true;
-    listNotes().then(
-      (notes) => {
-        if (shown) setState({ notes });
-      },
-      (error: unknown) => {
-        if (shown) setState({ error: error instanceof Error ? error.message : "The notes could not be read." });
-      },
-    );
-    return () => {
-      shown = false;
-    };
-  }, []);
+  useEffect(() => watchNotes(socket, listNotes, setState), []);
   return <NotesView state={state} />;
 }
 

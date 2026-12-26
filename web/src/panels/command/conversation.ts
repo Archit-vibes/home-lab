@@ -27,6 +27,8 @@ export function createConversation(socket: ConversationSocket) {
   let state: ConversationState = { entries: [], draft: "", confirm: null, connection: socket.state, notice: null };
   let expiry: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
+  // The place in `entries`, which is in the order sent, of the newest input that has had a say on the question.
+  let newest = 0;
 
   const update = (change: Partial<ConversationState>) => {
     state = { ...state, ...change };
@@ -71,7 +73,14 @@ export function createConversation(socket: ConversationSocket) {
       case "result":
         setReply(event.id, event.result.heard ?? "", event.result.reply);
         // A rejected clip never reaches the pipeline, so a pending question stays.
-        if (event.result.confirm || event.result.status !== "rejected") setConfirm(event.result.confirm);
+        if (event.result.confirm || event.result.status !== "rejected") {
+          // A late reply to an older input says nothing about the question the server now holds.
+          const place = state.entries.findIndex((entry) => entry.id === event.id);
+          if (place >= newest) {
+            newest = place;
+            setConfirm(event.result.confirm);
+          }
+        }
         break;
       case "error":
         setReply(event.id, "", event.message);
@@ -99,6 +108,7 @@ export function createConversation(socket: ConversationSocket) {
         return;
       }
       // Any input answers or cancels a pending question.
+      newest = state.entries.length;
       setConfirm(null);
       update({ draft: "", notice: null, entries: [...state.entries, { id, command: text, reply: null }] });
     },
@@ -110,6 +120,7 @@ export function createConversation(socket: ConversationSocket) {
         update({ notice: NOT_SENT });
         return;
       }
+      newest = state.entries.length;
       setConfirm(null);
       const command = answer === "yes" ? "Yes" : "No";
       update({ notice: null, entries: [...state.entries, { id, command, reply: null }] });
