@@ -2,11 +2,13 @@
 
 import os
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
-from scripts.check_secrets import line_rules, main, name_rules, scan
+from scripts.check_secrets import file_rules, line_rules, main, name_rules, scan
 
 NOREPLY = "1+someone" + "@users.noreply.github.com"
 PERSONAL = "someone" + "@" + "mail-provider.net"
@@ -249,3 +251,206 @@ def test_ordinary_file_names(path: str) -> None:
 def test_not_a_repository_is_an_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--repo", str(tmp_path / "nothing")]) == 2
     assert "could not run" in capsys.readouterr().err
+
+
+PW = "pass" + "word"
+MIXED = "Tr0" + "ub4dor"
+SCRIPT = Path(__file__).parents[2] / "scripts" / "check_secrets.py"
+
+
+def rules_for(path: str, content: str | bytes) -> set[str]:
+    data = content.encode() if isinstance(content, str) else content
+    return {rule for _, rule in file_rules(path, data)}
+
+
+@pytest.mark.parametrize(
+    ("path", "line"),
+    [
+        ("a.py", PW + ' = "correct horse battery staple"'),
+        ("a.py", "PASS" + "PHRASE: str = 'correct horse battery'"),
+        ("a.json", '{"' + PW + '": "it\'s a long one"}'),
+        (".env.example", "JARVIS_PIN_" + "SECRET=!@#$%^&*()"),
+        (".env.example", "DB_PASS" + "WORD=abcdefghijkl"),
+        (".env.example", PW + "=ab#cd!efgh"),
+        ("conf/app.yaml", PW + ": correcthorse"),
+        ("run.sh", "export API_" + "TOKEN=abcdefghijkl"),
+        ("notes.md", "set HA_" + "TOKEN=abcdefghijkl first"),
+        (".env.example", "SECRET_" + "KEY=abcdefghijkl"),
+        (".env.example", PW + "=$" + MIXED + "!x"),
+        (".env.example", PW + "=example" + MIXED),
+        ("Dockerfile", "ENV DB_PASS" + "WORD abcdefghijkl"),
+    ],
+)
+def test_assigned_secrets_are_found(path: str, line: str) -> None:
+    assert rules_for(path, line) == {"secret-assignment"}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Authorization: " + "Bearer abcdefghijklmnop",
+        '{"Authorization": "' + "Bearer " + MIXED + 'xyz"}',
+        "curl -H 'authorization: " + "bearer abc.def.ghi'",
+        "send Bearer " + "abc123def456ghi",
+    ],
+)
+def test_bearer_token_is_found(line: str) -> None:
+    assert "bearer-token" in set(line_rules(line, bare=False))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgres://admin:" + MIXED + "@db:5432/x",
+        "redis://:" + "onlyletters@localhost",
+        "https://me:" + "p@ss!word@host/path",
+    ],
+)
+def test_password_in_a_url_is_found(url: str) -> None:
+    assert "url-password" in set(line_rules(f"url = {url}", bare=False))
+
+
+@pytest.mark.parametrize(
+    ("path", "line"),
+    [
+        ("a.py", 'log("bad ' + PW + ':", "again")'),
+        ("a.py", 'text = "' + PW + ': " + name + "!"'),
+        ("a.py", """('{"client_' + 'secret": "' + 'made-up')"""),
+        ("a.py", 'headers = {"Authorization": f"Bearer {token}"}'),
+        ("a.md", "Sign in with bearer authentication. Never `Authorization: Bearer <token>`."),
+        ("a.md", "A URL such as https://user:" + "pass@host.example/ or ssh://git@github.com/o/r"),
+        ("a.py", 'url = f"https://{user}:{' + PW + '}@{host}:8000/a@b"'),
+        ("compose.yaml", PW + ": ${DB_PASSWORD:?set it}"),
+        ("compose.yaml", "token: ${{ secrets.TOKEN }}\nsecrets: inherit"),
+        ("ha.yaml", PW + ": !env_var HA_PASSWORD"),
+        ("run.sh", 'TOKEN="$(openssl rand -hex 32)"\nTOKEN=$OTHER_TOKEN'),
+        (".env.example", "JARVIS_HA_TOKEN=<your-token>\nDB_" + "PASSWORD=changeme-please"),
+        ("a.ts", "const " + PW + ' = "example-' + PW + '";'),
+        ("a.py", 'Host = "127.0.0.1@' + 'evil.example"'),
+        ("a.md", "- token: required, secret: whatever-this-is"),
+    ],
+)
+def test_ordinary_code_passes(path: str, line: str) -> None:
+    assert rules_for(path, line) == set()
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "a",
+        "password",
+        'token="',
+        "token=abcdefgh",
+        "PASSWORD=",
+        "secret: ",
+        "password: a ",
+        "eyJ",
+        "eyJabcdefgh-",
+        "github_pat_",
+        "1//",
+        "-----BEGIN ",
+        "a.",
+        "x@a.",
+        "://a:",
+        "://a:b",
+        "bearer ",
+        "authorization: ",
+        "C:\\",
+        "/ho" + "me/a",
+        "{",
+    ],
+)
+def test_scan_time_is_linear_per_line(unit: str) -> None:
+    # A quadratic rule takes more than a minute on a line this long.
+    for line in ((unit * 100_000)[:100_000] + '"', unit + " " * 100_000 + "!", "ENV " + unit * 20_000):
+        started = time.perf_counter()
+        list(line_rules(line, bare=True, config=True))
+        list(line_rules(line, bare=True))
+        assert time.perf_counter() - started < 2
+
+
+def test_branch_names_are_scanned_and_not_printed(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+    repo.git("branch", "fix/" + TOKEN)
+    assert main(["--repo", str(repo.path)]) == 1
+    out = capsys.readouterr().out
+    assert "(ref name) github-token" in out
+    assert TOKEN not in out
+
+
+def test_git_notes_are_scanned_even_after_removal(repo: Repo) -> None:
+    repo.git("notes", "add", "-m", f"use {TOKEN}")
+    assert repo.rules() == {"github-token"}
+    repo.git("notes", "remove")
+    assert repo.rules(everything=True) == {"github-token"}
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be", "utf-32-le"])
+def test_wide_text_without_a_bom_is_read(repo: Repo, encoding: str) -> None:
+    repo.commit({"ps.txt": f"first\nuse {TOKEN}\n".encode(encoding)})
+    assert [(f.line, f.rule) for f in scan(repo.path)[0]] == [(2, "github-token")]
+
+
+def test_file_name_outside_the_console_encoding_is_listed(repo: Repo) -> None:
+    repo.commit({"\u65e5\u672c.txt": TOKEN})
+    done = subprocess.run(
+        [sys.executable, str(SCRIPT), "--repo", str(repo.path)],
+        env=repo.env | {"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+        capture_output=True,
+        check=False,
+    )
+    assert done.returncode == 1, done.stderr
+    assert rb"\u65e5\u672c.txt:1 github-token" in done.stdout
+
+
+PNG = b"\x89PNG\r\n\x1a\n\x00\x00"
+
+
+@pytest.mark.parametrize(
+    ("data", "rule"),
+    [
+        (b"\xff\xd8\xff\xe0 jpeg", "photo-file"),
+        (b"GIF89a..", "photo-file"),
+        (b"\x00\x00\x00\x18ftypheic", "photo-file"),
+        (b"RIFF\x00\x00\x00\x00WEBPVP8 ", "photo-file"),
+        (PNG, "image-file"),
+        (b"RIFF\x00\x00\x00\x00WAVEfmt ", "audio-or-video-file"),
+        (b"OggS\x00\x02", "audio-or-video-file"),
+        (b"ID3\x04\x00\x00", "audio-or-video-file"),
+        (b"\xff\xfb\x90\x00", "audio-or-video-file"),
+        (b"\x00\x00\x00\x18ftypisom", "audio-or-video-file"),
+        (b"%PDF-1.7\n", "document-file"),
+        (b"PK\x03\x04[Content_Types].xml", "archive-file"),
+        (b"\x1f\x8b\x08\x00", "archive-file"),
+        (b"\x93NUMPY\x01\x00", "embedding-file"),
+    ],
+)
+def test_renamed_media_and_documents_are_found_by_their_first_bytes(data: bytes, rule: str) -> None:
+    assert rules_for("data/blob.dat", data) == {rule}
+
+
+@pytest.mark.parametrize(
+    ("path", "rule"),
+    [
+        ("a.pdf", "document-file"),
+        ("docs/a.docx", "document-file"),
+        ("a.xlsx", "document-file"),
+        ("logs/app.log", "log-file"),
+        ("a.avif", "photo-file"),
+        ("a.pcm", "audio-or-video-file"),
+        ("screenshot.png", "image-file"),
+        ("docs/images/sub/a.png", "image-file"),
+        ("personalities/yuki/other.png", "image-file"),
+        ("web/public/avatar.png", "image-file"),
+    ],
+)
+def test_documents_logs_and_unlisted_pngs_are_refused_by_name(path: str, rule: str) -> None:
+    assert rule in set(name_rules(path))
+
+
+@pytest.mark.parametrize("path", ["docs/images/home.png", "personalities/mika/avatar.png"])
+def test_listed_png_paths_pass(path: str) -> None:
+    assert rules_for(path, PNG) == set()
+
+
+def test_a_photo_under_a_listed_png_path_is_refused() -> None:
+    assert rules_for("personalities/yuki/avatar.png", b"\xff\xd8\xff\xe1") == {"photo-file"}
