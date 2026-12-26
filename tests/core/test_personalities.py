@@ -52,8 +52,6 @@ def test_name_pairs(first: str, second: str, refused: bool) -> None:
         ({"name": "Yookey"}, "yuki"),
         ({"name": "Friday", "also_heard_as": ["jarvis"]}, "jarvis"),
         ({"name": "Friday", "also_heard_as": ["you key"]}, "yuki"),
-        ({"name": "Note"}, None),
-        ({"name": "Friday", "also_heard_as": ["write"]}, None),
         ({"name": "Friday", "also_heard_as": ["yes"]}, None),
         ({"name": "No"}, None),
     ],

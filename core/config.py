@@ -52,6 +52,7 @@ class LimitsConfig(_Section):
     connections: PositiveInt = 96
     header_seconds: PositiveFloat = 10  # to send a request line and headers
     body_seconds: PositiveFloat = 60  # to send a whole body
+    send_seconds: PositiveFloat = 60  # a client may take nothing of what is waiting for it (BS-33)
     open_body_bytes: PositiveInt = 33_554_432  # declared size of all bodies being read or handled
     sockets: PositiveInt = 64
     open_clips: PositiveInt = 4  # recording or being transcribed

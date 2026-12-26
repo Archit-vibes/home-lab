@@ -110,13 +110,6 @@ def _held(found: list[tuple[Personality, Path]], known: Set[str], default: str) 
     return held or {personality.id for personality, _ in found[:1]}
 
 
-def held_names(directory: Path, known: Set[str], default: str) -> set[str]:
-    """The normalised names that no skill's phrase may start with."""
-    found = _read_all(directory, known, None)
-    held = _held(found, known, default)
-    return {normalize(name) for personality, _ in found if personality.id in held for name in _names(personality)}
-
-
 def load(
     directory: Path,
     known: Set[str],
@@ -126,14 +119,38 @@ def load(
     default: str,
 ) -> list[tuple[Personality, Path]]:
     """Each accepted personality with its avatar file. Those already known win, then folder order."""
-    found = _read_all(directory, known, log)
+    return _accept(_read_all(directory, known, log), known, name_similarity, first_words, log, default)
+
+
+def installed_names(
+    directory: Path, known: Set[str], name_similarity: int, first_words: Set[str], default: str
+) -> dict[str, str]:
+    """Each name and mishearing of the personalities `load` will accept, normalised, to its id.
+
+    No skill's phrase may start with one (D-059). Logs nothing: `load` does.
+    """
+    found = _read_all(directory, known, None)
+    accepted = _accept(found, known, name_similarity, first_words, None, default)
+    return {normalize(name): personality.id for personality, _ in accepted for name in _names(personality)}
+
+
+def _accept(
+    found: list[tuple[Personality, Path]],
+    known: Set[str],
+    name_similarity: int,
+    first_words: Set[str],
+    log: SafeLogger | None,
+    default: str,
+) -> list[tuple[Personality, Path]]:
+    """Those of `found` whose names are neither a command word nor too alike."""
     held = _held(found, known, default)
     accepted: list[tuple[Personality, Path]] = []
     for personality, avatar in found:
         names = _names(personality)
         reserved = {"yes", "no"} if personality.id in held else first_words | {"yes", "no"}
         if any(normalize(name) in reserved for name in names):
-            log.error("personality_name_is_a_command_word", folder=personality.id)
+            if log:
+                log.error("personality_name_is_a_command_word", folder=personality.id)
             continue
         clash = next(
             (
@@ -144,7 +161,8 @@ def load(
             None,
         )
         if clash:
-            log.error("personality_name_too_alike", folder=personality.id, personality=clash.id)
+            if log:
+                log.error("personality_name_too_alike", folder=personality.id, personality=clash.id)
             continue
         accepted.append((personality, avatar))
     return accepted

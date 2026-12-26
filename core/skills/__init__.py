@@ -52,7 +52,7 @@ class Skills:
             return None
         try:
             reason = skill.check_config(self._settings.config.skills.get(skill.name, {}))
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:  # a skill cannot stop the app (BL-42)
             self._log.exception("skill_config_bad", exc, skill=skill.name)
             return f"{skill.name} is not set up: its settings could not be checked."
         if reason is None:

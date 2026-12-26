@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import random
 import secrets
+import sqlite3
 from collections.abc import Coroutine
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from core import history
 from core.auth import Session
@@ -30,6 +31,7 @@ NOT_ASKED_YET = "I hadn't asked yet when you said that. Please answer again."
 REJECTED = "Sorry, I only listen to Archit."
 
 Source = Literal["typed", "voice"]
+_Result = TypeVar("_Result")
 
 
 @dataclass(frozen=True)
@@ -113,7 +115,7 @@ class Pipeline:
         self._log = log
         self._pending: dict[str, _Pending] = {}  # by session id, in memory only
         self._inputs: dict[str, int] = {}  # by session id
-        self._tasks: set[asyncio.Task[CommandResult]] = set()
+        self._tasks: set[asyncio.Task[Any]] = set()
 
     async def run_text(
         self,
@@ -156,6 +158,13 @@ class Pipeline:
         """The Yes and No buttons. Raises `ConfirmationNotFound`."""
         return await self._own_task(self._tap(confirm_id, yes, session))
 
+    async def refuse(self, session: Session) -> None:
+        """A typed text or a tap the server would not take: the person has moved on all the same (TF-04, BL-45).
+
+        It takes its place in line like any input, so it is applied after the inputs given before it.
+        """
+        await self._own_task(self._refuse(session))
+
     async def record_rejected(self, session: Session) -> CommandResult:
         """A clip that failed the voice check: nothing of what it said is kept (D-007)."""
         personality = await self._personalities.active()
@@ -168,7 +177,7 @@ class Pipeline:
         """Let running commands finish."""
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
-    async def _own_task(self, work: Coroutine[Any, Any, CommandResult]) -> CommandResult:
+    async def _own_task(self, work: Coroutine[Any, Any, _Result]) -> _Result:
         """A dropped connection neither cancels a command nor repeats it."""
         task = asyncio.create_task(work)
         self._tasks.add(task)
@@ -178,6 +187,10 @@ class Pipeline:
     def _new_input(self, session: Session) -> int:
         number = self._inputs[session.id] = self._inputs.get(session.id, 0) + 1
         return number
+
+    async def _refuse(self, session: Session) -> None:
+        self._new_input(session)  # voids a question that a slower command has yet to ask
+        self._pending.pop(session.id, None)
 
     async def _run_text(
         self,
@@ -205,7 +218,10 @@ class Pipeline:
             self._pending.pop(session.id, None)  # any other input cancels the question
 
         if named:
-            await self._personalities.set_active(named.id)
+            try:
+                await self._personalities.set_active(named.id)
+            except sqlite3.Error as exc:  # the command still runs, answered by the one that was named (BL-41)
+                self._log.exception("personality_not_saved", exc, personality=named.id)
         turn = _Turn(session, source, said, named or await self._personalities.active(), number)
         if word in ("yes", "no"):
             return await self._answer(turn, pending, word == "yes", refusal)

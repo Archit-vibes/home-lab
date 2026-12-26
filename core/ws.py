@@ -135,9 +135,16 @@ class _Connection:
     async def _error(self, id: str, message: str, code: str = "bad_request") -> None:
         await self._send({"type": "error", "id": id, "code": code, "message": message})
 
+    async def _refuse(self, id: str, message: str, code: str = "bad_request") -> None:
+        """An error for a typed text or a tap, which also drops the pending question (contracts section 6)."""
+        # Started before anything is awaited, so that it takes effect in the order the messages arrived.
+        dropped = self._run(self._state.pipeline.refuse(self._session))
+        await self._error(id, message, code)
+        await dropped
+
     async def _text(self, text: str) -> None:
         if len(text) > MAX_FRAME_BYTES:  # a server started without the flag
-            await self._error("", "That is too large.", "too_large")
+            await self._refuse("", "That is too large.", "too_large")
             return
         try:
             message = json.loads(text)
@@ -146,26 +153,30 @@ class _Connection:
         if not isinstance(message, dict):
             # An escaped emoji takes twelve characters, so no message within the text limit is longer than this.
             if len(text) > 12 * self._limits.text_chars + 1000:
-                await self._error("", "That is too large.", "too_large")
+                await self._refuse("", "That is too large.", "too_large")
             else:
                 await self._error("", "Not a message.")
             return
         if message.get("type") == "ping":
             await self._send({"type": "pong"})
             return
+        # A text or a tap that is refused drops the question; what concerns a clip does not.
+        error = self._refuse if message.get("type") in ("text", "confirm") else self._error
         id = message.get("id")
         if not isinstance(id, str) or len(id) > MAX_ID or not _encodable(id):
-            await self._error("", "The message needs an id.")
+            await error("", "The message needs an id.")
             return
         if not all(map(_encodable, message.values())):
-            await self._error(id, "That is not readable text.")
+            await error(id, "That is not readable text.")
             return
         match message:
             case {"type": "text", "text": str(said)}:
                 await self._typed(id, said)
             case {"type": "confirm", "confirm_id": str(confirm_id), "answer": "yes" | "no" as answer}:
                 pipeline = self._state.pipeline
-                await self._start(id, lambda: pipeline.answer(confirm_id, answer == "yes", session=self._session))
+                await self._start(
+                    id, lambda: pipeline.answer(confirm_id, answer == "yes", session=self._session), error
+                )
             case {"type": "clip.start", "mime": str(mime), "source": "phone" | "laptop"}:
                 await self._clip_start(id, mime)
             case {"type": "clip.end"}:
@@ -174,14 +185,14 @@ class _Connection:
                 if self._clip and self._clip.id == id:
                     self._drop_clip()
             case _:
-                await self._error(id, "Not a message.")
+                await error(id, "Not a message.")
 
     async def _typed(self, id: str, said: str) -> None:
         if len(said) > self._limits.text_chars:
-            await self._error(id, "That is too long.", "too_large")
+            await self._refuse(id, "That is too long.", "too_large")
             return
         pipeline = self._state.pipeline
-        await self._start(id, lambda: pipeline.run_text(said, source="typed", session=self._session))
+        await self._start(id, lambda: pipeline.run_text(said, source="typed", session=self._session), self._refuse)
 
     async def _clip_start(self, id: str, mime: str) -> None:
         if self._clip:
@@ -215,7 +226,7 @@ class _Connection:
             finally:
                 usage.clips -= 1
 
-        if not await self._start(id, transcribe):
+        if not await self._start(id, transcribe, self._error):
             usage.clips -= 1
 
     def _take_clip(self) -> None:
@@ -247,11 +258,13 @@ class _Connection:
                 clip.data.clear()
                 await self._error(clip.id, "That clip is too large.", "too_large")
 
-    async def _start(self, id: str, command: Callable[[], Awaitable[CommandResult]]) -> bool:
+    async def _start(
+        self, id: str, command: Callable[[], Awaitable[CommandResult]], busy: Callable[[str, str], Awaitable[None]]
+    ) -> bool:
         """Run it beside the receive loop, so pings and locking carry on. False when too many are waiting."""
         usage = self._usage
         if usage.commands >= self._limits.pending_commands:
-            await self._error(id, "Jarvis is busy. Try again.")
+            await busy(id, "Jarvis is busy. Try again.")
             return False
         usage.commands += 1
 

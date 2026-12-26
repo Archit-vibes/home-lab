@@ -1,6 +1,7 @@
 """Entry point: `uvicorn core.main:build_app --factory --http core.main:Connections` (see the Dockerfile)."""
 
 import asyncio
+import socket
 
 from fastapi import FastAPI
 from h11 import Request
@@ -13,10 +14,56 @@ from core.models import Models
 from core.peers import is_local_peer
 
 LOCAL_SPARE = 8  # connections kept for this machine, so that the health check gets in when others are full
+# The kernel's send buffer for each connection. Bounded, so that what a client leaves unread soon shows in our own
+# buffer, and so that a slow reader is seen to take data: Linux lets a buffer it sizes itself grow to megabytes.
+SEND_BUFFER = 262_144
+
+
+class _SendWatch:
+    """Cuts a connection whose client takes nothing of what is waiting for it for `seconds` (BS-33).
+
+    `transport.close()` waits for the write buffer to empty, so it can wait for ever: only `abort()` frees the
+    connection. It watches the transport, not the protocol, so it carries on when the connection becomes a
+    WebSocket, and it ends by itself once the transport is closed.
+    """
+
+    def __init__(self, transport: asyncio.Transport, loop: asyncio.AbstractEventLoop, seconds: float) -> None:
+        self._transport = transport
+        self._loop = loop
+        self._seconds = seconds
+        self._written = 0
+        self._taken = 0  # of what was written, how much has left our buffer
+        self._waiting = False
+        self._since = loop.time()  # when the client was last seen to take something, or had nothing to take
+        write = transport.write
+
+        def counted(data: bytes | bytearray | memoryview) -> None:
+            self._written += len(data)
+            write(data)
+
+        transport.write = counted  # type: ignore[method-assign]
+        self._timer = loop.call_later(seconds / 4, self._check)
+
+    def cancel(self) -> None:
+        self._timer.cancel()
+
+    def _check(self) -> None:
+        waiting = self._transport.get_write_buffer_size()
+        taken = self._written - waiting
+        now = self._loop.time()
+        if not waiting or not self._waiting or taken > self._taken:
+            self._since = now
+        elif now - self._since >= self._seconds:
+            self._transport.abort()
+            return
+        self._waiting, self._taken = bool(waiting), taken
+        if waiting or not self._transport.is_closing():
+            self._timer = self._loop.call_later(self._seconds / 4, self._check)
 
 
 class Connections(H11Protocol):
-    """uvicorn's HTTP protocol with a cap on open connections and a deadline for request headers (BS-25).
+    """uvicorn's HTTP protocol with a cap on open connections, a deadline for request headers (BS-25) and one
+    for reading what was sent (BS-33).
 
     uvicorn's own `--limit-concurrency` answers 503 to the health check too and never closes a connection that
     sends nothing.
@@ -24,6 +71,7 @@ class Connections(H11Protocol):
 
     limits = LimitsConfig()  # `build_app` puts the configured ones here
     _deadline: asyncio.TimerHandle | None = None
+    _send_watch: _SendWatch | None = None
 
     def connection_made(self, transport: asyncio.Transport) -> None:  # type: ignore[override]
         super().connection_made(transport)
@@ -32,6 +80,9 @@ class Connections(H11Protocol):
             self.connections.discard(self)
             transport.abort()
             return
+        if (raw := transport.get_extra_info("socket")) is not None:
+            raw.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, SEND_BUFFER)
+        self._send_watch = _SendWatch(transport, self.loop, self.limits.send_seconds)
         self._arm()
 
     def data_received(self, data: bytes) -> None:
@@ -49,6 +100,8 @@ class Connections(H11Protocol):
 
     def connection_lost(self, exc: Exception | None) -> None:
         self._disarm()
+        if self._send_watch:
+            self._send_watch.cancel()
         super().connection_lost(exc)
 
     def _settle(self) -> None:

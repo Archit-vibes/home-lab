@@ -22,6 +22,10 @@ EXEMPT = frozenset(
     {("GET", "/api/health"), ("GET", "/api/auth/status"), ("POST", "/api/auth/face"), ("POST", "/api/auth/pin")}
 )
 _READ_ONLY = ("GET", "HEAD")
+# The requests that carry a typed text or a tap, and the answers that mean the server would not take it. A tap on an
+# unknown question is a 404 and is not one of them (contracts section 6).
+_INPUTS = frozenset({("POST", "/api/command"), ("POST", "/api/confirm")})
+_REFUSED = frozenset({400, 413, 503})
 _CLOSE_CODES = {"locked": 4401, "bad_origin": 4403}
 _NO_FRAMING = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
 
@@ -78,6 +82,19 @@ async def _read_body(receive: Receive, limit: int) -> tuple[bytes, bool] | None:
             return b"", True
         if not message.get("more_body"):
             return bytes(body), False
+
+
+def _cancelling(scope: Scope, send: Send) -> Send:
+    """`send` that drops the session's pending question before a refusal of its input goes out."""
+
+    async def watched(message: Message) -> None:
+        if message["type"] == "http.response.start" and message["status"] in _REFUSED:
+            pipeline = getattr(scope["app"].state, "pipeline", None)
+            if pipeline:
+                await pipeline.refuse(scope["state"]["session"])
+        await send(message)
+
+    return watched
 
 
 class Checks:
@@ -153,6 +170,8 @@ class Checks:
         if not scope["app"].state.ready and path.startswith("/api/") and path != "/api/health":
             await error_response("unavailable", "Jarvis is not ready.")(scope, receive, send)
             return
+        if (scope["method"], path) in _INPUTS:
+            send = _cancelling(scope, send)
         limit = _body_limit(headers.get("content-type", ""), self._settings)
         limits = self._settings.config.limits
         size = _declared_size(headers, limit)
