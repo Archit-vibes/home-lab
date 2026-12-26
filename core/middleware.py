@@ -11,16 +11,19 @@ from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from core import auth
+from core.auth.sessions import COOKIE as COOKIE  # also used by the socket
 from core.config import OTHER_BODY_BYTES, Settings
 from core.context import SafeLogger
 from core.errors import error_response
-from core.peers import default_gateway, is_local_peer
 
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
-COOKIE = "jarvis_session"
 EXEMPT = frozenset(
     {("GET", "/api/health"), ("GET", "/api/auth/status"), ("POST", "/api/auth/face"), ("POST", "/api/auth/pin")}
 )
+# What a request without a session may send. Only a face photo is larger, and those are counted apart, so that
+# headers alone can never take the room of other requests (contracts section 14).
+UNLOCK_BODY_BYTES = 1024
+_FACE = ("POST", "/api/auth/face")
 _READ_ONLY = ("GET", "HEAD")
 # The requests that carry a typed text or a tap, and the answers that mean the server would not take it. A tap on an
 # unknown question is a 404 and is not one of them (contracts section 6).
@@ -28,14 +31,6 @@ _INPUTS = frozenset({("POST", "/api/command"), ("POST", "/api/confirm")})
 _REFUSED = frozenset({400, 413, 503})
 _CLOSE_CODES = {"locked": 4401, "bad_origin": 4403}
 _NO_FRAMING = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
-
-
-def check_stub_origins(settings: Settings) -> None:
-    """The stub lets everyone in, so it refuses to serve a site that is not on this machine."""
-    if auth.IS_STUB and any(urlsplit(origin).hostname not in LOCAL_HOSTS for origin in settings.site_origins):
-        raise RuntimeError(
-            "JARVIS_SITE_ORIGIN names another machine, but there is no unlock yet. Use 127.0.0.1 or localhost."
-        )
 
 
 def _host_name(host: str) -> str | None:
@@ -104,8 +99,8 @@ class Checks:
         self._log = log
         origin_hosts = {urlsplit(origin).hostname for origin in settings.site_origins}
         self._hosts = LOCAL_HOSTS | origin_hosts
-        self._gateway = default_gateway()
-        self._held = 0  # bytes of declared bodies being read or handled
+        self._held = 0  # bytes of declared bodies being read or handled, for requests with a session
+        self._face_held = 0  # the same for face unlock, which needs none
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket"):
@@ -137,13 +132,12 @@ class Checks:
         """(code, message) when the request may not pass. Puts the session on `scope["state"]`."""
         if _host_name(headers.get("host", "")) not in self._hosts:
             return "bad_origin", "Unknown host."
-        peer = scope["client"][0] if scope.get("client") else None
-        if auth.IS_STUB and not is_local_peer(peer, self._gateway):
-            return "bad_origin", "Only this machine may connect until unlock exists."
         method = scope.get("method", "WEBSOCKET")
         if method not in _READ_ONLY and headers.get("origin") not in self._settings.site_origins:
             return "bad_origin", "Unknown origin."
         path = scope["path"]
+        if not scope["app"].state.ready and _is_api(path):
+            return None  # no session can be checked yet: HTTP answers 503 below, the socket route closes 1011
         if _is_api(path) and (method, path) not in EXEMPT:
             session = await auth.authenticate(HTTPConnection(scope).cookies.get(COOKIE))
             if session is None:
@@ -167,22 +161,36 @@ class Checks:
             await error_response(*refusal)(scope, receive, send)
             return
         path = scope["path"]
-        if not scope["app"].state.ready and path.startswith("/api/") and path != "/api/health":
+        if not scope["app"].state.ready and _is_api(path) and path != "/api/health":
             await error_response("unavailable", "Jarvis is not ready.")(scope, receive, send)
             return
         if (scope["method"], path) in _INPUTS:
             send = _cancelling(scope, send)
-        limit = _body_limit(headers.get("content-type", ""), self._settings)
         limits = self._settings.config.limits
-        size = _declared_size(headers, limit)
-        if size and self._held + size > limits.open_body_bytes:
+        content_type = headers.get("content-type", "")
+        limit = _body_limit(content_type, self._settings)
+        session = scope.get("state", {}).get("session")
+        face = False
+        if session is None:
+            face = (scope["method"], path) == _FACE and content_type.split("/")[0].strip().lower() == "image"
+            limit = limits.image_bytes if face else UNLOCK_BODY_BYTES
+        size = _declared_size(headers, limit) if session is not None or face else 0
+        held = self._face_held if face else self._held
+        room = 2 * limits.image_bytes if face else limits.open_body_bytes
+        if size and held + size > room:
             await _refuse_and_close("unavailable", "Jarvis is busy. Try again.", scope, receive, send)
             return
-        self._held += size
+        self._count(face, size)
         try:
             await self._handle(scope, receive, send, limit)
         finally:
-            self._held -= size
+            self._count(face, -size)
+
+    def _count(self, face: bool, size: int) -> None:
+        if face:
+            self._face_held += size
+        else:
+            self._held += size
 
     async def _handle(self, scope: Scope, receive: Receive, send: Send, limit: int) -> None:
         """Read the body, within its size and time, and give it to the app."""

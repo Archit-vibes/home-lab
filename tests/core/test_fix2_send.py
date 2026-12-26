@@ -25,7 +25,7 @@ import uvicorn
 from core import main
 from core.app import create_app
 from core.config import Config, LimitsConfig
-from tests.fakes.app import FakeClock, settings_for
+from tests.fakes.app import FakeClock, settings_for, sign_in_to_server
 
 SEND_SECONDS = 1.0
 WAIT = 15  # far beyond the limit set here, so that a missing limit fails instead of hanging
@@ -40,6 +40,7 @@ SMALL = b"y" * 40_000  # two of them stay under the 64 KiB at which asyncio paus
 class Server:
     port: int
     uvicorn: uvicorn.Server
+    cookie: str  # of a real session: the socket needs one
 
     def client(self, request: bytes = b"") -> socket.socket:
         """A client that takes in very little until it is read from."""
@@ -57,6 +58,7 @@ class Server:
         key = base64.b64encode(os.urandom(16)).decode()
         upgrade = (
             f"Origin: http://127.0.0.1:8000\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            f"Cookie: {self.cookie}\r\n"
             f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
         )
         client = self.client(self.get("/api/ws", upgrade))
@@ -100,7 +102,10 @@ def server(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.M
     while not running.started:
         assert thread.is_alive() and time.monotonic() < deadline, "the server did not start"
         time.sleep(0.02)
-    yield Server(running.servers[0].sockets[0].getsockname()[1], running)
+    port = running.servers[0].sockets[0].getsockname()[1]
+    yield Server(
+        port, running, sign_in_to_server(tmp_path / "data", f"http://127.0.0.1:{port}", "http://127.0.0.1:8000")
+    )
     running.should_exit = True
     running.force_exit = True
     thread.join(WAIT)

@@ -23,7 +23,7 @@ from core.db.migrate import CORE_MIGRATIONS, connect, migrate
 from core.errors import ApiError, error_response
 from core.logs import configure_logging
 from core.matcher import Matcher
-from core.middleware import Checks, check_stub_origins
+from core.middleware import Checks
 from core.models import Models
 from core.personalities import KNOWN, Personalities, known_ids
 from core.personalities.loader import installed_names
@@ -133,7 +133,6 @@ async def _api_error(request: Request, exc: Exception) -> JSONResponse:
 
 def create_app(settings: Settings, models: Models | None = None, clock: Clock | None = None) -> FastAPI:
     configure_logging()
-    check_stub_origins(settings)
     log = SafeLogger()
     if settings.secret("JARVIS_GOOGLE_BASE_URL"):
         log.warning("google_base_url_replaced_by_test_service")
