@@ -59,11 +59,9 @@ def _prepare(settings: Settings, log: SafeLogger) -> tuple[list[Skill], bool] | 
         migrate(connection, "core", CORE_MIGRATIONS)
         row = connection.execute("SELECT value FROM settings WHERE key = ?", (KNOWN,)).fetchone()
         known = known_ids(row[0] if row else None)
-        connection.row_factory = sqlite3.Row
-        own = commands.own_first_words(connection.execute(commands.OWN_PHRASES))
-        connection.row_factory = None
+        stored = commands.first_words_of(phrase for (phrase,) in connection.execute(commands.LIVE_PHRASES))
         rules = settings.config.personalities
-        names = installed_names(settings.personalities_dir, known, rules.name_similarity, own, rules.default)
+        names = installed_names(settings.personalities_dir, known, rules.name_similarity, stored, rules.default)
         return load_skills(settings.skills_dir, connection, log, settings.config.limits.phrase_chars, names)
 
 
@@ -87,10 +85,11 @@ async def _services(app: FastAPI, loaded: Sequence[Skill], log: SafeLogger) -> A
     try:
         personalities = Personalities(db, settings.personalities_dir, config.personalities.default)
         skills = Skills(loaded, db=db, settings=settings, clock=clock, http=http, log=log, personalities=personalities)
+        stored = await commands.first_words(db)  # before seeding: only an earlier start's phrases refuse a name
         await commands.seed(db, loaded, log)
         matcher = Matcher(db, skills, config.match, config.limits.phrase_chars)
         await matcher.reload()
-        await personalities.load(config.personalities.name_similarity, await commands.first_words(db), log)
+        await personalities.load(config.personalities.name_similarity, stored, log)
         pipeline = Pipeline(
             db=db,
             clock=clock,

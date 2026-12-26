@@ -13,7 +13,7 @@ from core.skills.loader import Skill
 _INSERT = "INSERT INTO commands (phrase, phrase_key, skill, action, enabled, seed_key) VALUES (?, ?, ?, ?, ?, ?)"
 _REPOINT = "UPDATE commands SET phrase = ?, action = ?, seed_key = ? WHERE id = ?"
 _LIVE = "SELECT id, phrase, phrase_key, skill, action, enabled, seed_key FROM commands WHERE deleted = 0 ORDER BY id"
-OWN_PHRASES = "SELECT phrase, phrase_key, skill, action, seed_key FROM commands WHERE deleted = 0"
+LIVE_PHRASES = "SELECT phrase FROM commands WHERE deleted = 0"
 
 
 def _seed_key(skill: str, action: str, phrase_key: str) -> str:
@@ -61,13 +61,11 @@ async def seed(db: Database, skills: Sequence[Skill], log: SafeLogger) -> None:
                         await transaction.execute(_INSERT, (phrase, key, skill.name, name, enabled, seed_key))
 
 
-def own_first_words(rows: Iterable[Row]) -> set[str]:
-    """The first fixed word of each phrase the user wrote or changed, from the rows of `OWN_PHRASES`.
-
-    No new personality may be called by one. A built-in phrase refuses none: the skill gives way instead (D-059).
-    """
-    return {word for row in rows if not _untouched(row) for word in parse(row["phrase"]).fixed[0][:1]}
+def first_words_of(phrases: Iterable[str]) -> set[str]:
+    """The first fixed word of each phrase."""
+    return {word for phrase in phrases for word in parse(phrase).fixed[0][:1]}
 
 
 async def first_words(db: Database) -> set[str]:
-    return own_first_words(await db.fetch_all(OWN_PHRASES))
+    """Of every stored phrase: no new personality may be called by one (R-062)."""
+    return first_words_of(row["phrase"] for row in await db.fetch_all(LIVE_PHRASES))

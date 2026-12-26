@@ -69,6 +69,40 @@ def test_the_newcomer_is_refused_and_named(
         assert "personality_name_is_a_command_word folder=zeta" in caplog.text
 
 
+@pytest.mark.parametrize("changes", [{"name": "Note"}, {"name": "Friday", "also_heard_as": ["write"]}])
+def test_a_newcomer_named_like_a_stored_command_word_is_refused(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, changes: dict[str, object]
+) -> None:
+    """R-062, on an established install: an earlier start stored the notes phrases."""
+    directory = folder_with(tmp_path)
+    with running(tmp_path, personalities_dir=directory):
+        pass
+    add(directory, "zeta", **changes)
+    for _ in range(2):
+        with running(tmp_path, personalities_dir=directory) as client:
+            assert names(client) == ["Jarvis", "Yuki"]
+            assert say(client, "note x")["status"] == "ok"
+            assert say(client, "write down y")["status"] == "ok"
+    assert "personality_name_is_a_command_word folder=zeta" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("changes", "called"), [({"name": "Note"}, "Note"), ({"name": "Friday", "also_heard_as": ["write"]}, "write")]
+)
+def test_on_a_fresh_database_the_newcomer_wins_over_the_skill(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, changes: dict[str, object], called: str
+) -> None:
+    """D-059: nothing is stored yet, so the notes skill gives way."""
+    directory = folder_with(tmp_path)
+    add(directory, "zeta", **changes)
+    for _ in range(2):  # by the second start the newcomer is known
+        with running(tmp_path, personalities_dir=directory) as client:
+            assert len(names(client)) == 3
+            assert say(client, called)["personality"] == "zeta"
+            assert say(client, "Jarvis, read my last note")["status"] != "ok"
+    assert "skill_skipped folder=notes personality=zeta code=phrase_starts_with_personality_name" in caplog.text
+
+
 def test_a_new_personality_brings_its_wake_name(tmp_path: Path) -> None:
     directory = folder_with(tmp_path)
     add(directory, "friday", name="Friday", also_heard_as=["fry day"])

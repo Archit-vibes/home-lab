@@ -217,21 +217,35 @@ def test_on_a_fresh_database_the_personality_wins(
     assert "skill_skipped folder=report personality=yuki code=phrase_starts_with_personality_name" in caplog.text
 
 
-def test_a_personality_added_after_the_skill_was_seeded_wins(tmp_path: Path) -> None:
-    skills = shipped_skills(tmp_path)
-    add_skill(skills, "report", manifest("report", "friday report"), GO)
-    with running(tmp_path, skills_dir=skills) as client:
-        assert say(client, "friday report")["reply"] == "Went."
+def with_friday(tmp_path: Path) -> Path:
     directory = tmp_path / "personalities"
     shutil.copytree(ROOT / "personalities", directory)
     shutil.copytree(directory / "yuki", directory / "friday")
     sheet = directory / "friday" / "personality.yaml"
     sheet.write_text(sheet.read_text(encoding="utf-8").replace("name: Yuki", "name: Friday"), encoding="utf-8")
+    return directory
+
+
+def test_a_personality_added_after_the_skill_was_seeded_is_refused(tmp_path: Path) -> None:
+    skills = shipped_skills(tmp_path)
+    add_skill(skills, "report", manifest("report", "friday report"), GO)
+    with running(tmp_path, skills_dir=skills):
+        pass
+    directory = with_friday(tmp_path)
     for _ in range(2):
         with running(tmp_path, skills_dir=skills, personalities_dir=directory) as client:
-            assert personalities(client) == ["friday", "jarvis", "yuki"]
-            assert "report" not in loaded(client)
-            assert say(client, "Friday, note x")["personality"] == "friday"
+            assert personalities(client) == ["jarvis", "yuki"]
+            assert say(client, "friday report")["reply"] == "Went."
+
+
+def test_a_personality_and_skill_added_together_leave_the_personality(tmp_path: Path) -> None:
+    skills = shipped_skills(tmp_path)
+    with running(tmp_path, skills_dir=skills):
+        pass
+    add_skill(skills, "report", manifest("report", "friday report"), GO)
+    with running(tmp_path, skills_dir=skills, personalities_dir=with_friday(tmp_path)) as client:
+        assert personalities(client) == ["friday", "jarvis", "yuki"]
+        assert "report" not in loaded(client)
 
 
 def test_a_mishearing_of_two_words_counts(tmp_path: Path) -> None:
@@ -247,20 +261,6 @@ def test_a_mishearing_of_two_words_counts(tmp_path: Path) -> None:
         assert "cook" in loaded(client)
 
 
-@pytest.mark.parametrize(("changes", "name"), [("name: Note", "Note"), ("name: Yuki\nalso_heard_as: [write]", "write")])
-def test_a_newcomer_named_like_a_skills_first_word_wins(tmp_path: Path, changes: str, name: str) -> None:
-    with running(tmp_path):
-        pass
-    directory = tmp_path / "personalities"
-    shutil.copytree(ROOT / "personalities", directory)
-    sheet = directory / "yuki" / "personality.yaml"
-    sheet.write_text(sheet.read_text(encoding="utf-8").replace("name: Yuki", changes), encoding="utf-8")
-    with running(tmp_path, personalities_dir=directory) as client:
-        assert personalities(client) == ["jarvis", "yuki"]
-        assert "notes" not in loaded(client)
-        assert say(client, name)["personality"] == "yuki"
-
-
 def test_a_users_own_phrase_still_refuses_a_new_personality(tmp_path: Path) -> None:
     with running(tmp_path) as client:
         execute(
@@ -268,12 +268,7 @@ def test_a_users_own_phrase_still_refuses_a_new_personality(tmp_path: Path) -> N
             "INSERT INTO commands (phrase, phrase_key, skill, action) VALUES "
             "('friday notes', 'friday notes', 'notes', 'read_recent')",
         )
-    directory = tmp_path / "personalities"
-    shutil.copytree(ROOT / "personalities", directory)
-    shutil.copytree(directory / "yuki", directory / "friday")
-    sheet = directory / "friday" / "personality.yaml"
-    sheet.write_text(sheet.read_text(encoding="utf-8").replace("name: Yuki", "name: Friday"), encoding="utf-8")
-    with running(tmp_path, personalities_dir=directory) as client:
+    with running(tmp_path, personalities_dir=with_friday(tmp_path)) as client:
         assert personalities(client) == ["jarvis", "yuki"]
 
 
