@@ -49,11 +49,13 @@ Run these with the `.venv` Python (activate it as in Setup, or call it by path):
 ```sh
 python scripts/check.py            # ruff, mypy, pytest, web lint, types, tests and build, in parallel
 python scripts/check.py --docker   # also builds the image, starts it, asks for health and removes it
+python scripts/check.py --browser  # also runs the browser tests, on the page its web build made
 ```
 
-`--docker` needs port 8000 free. Run it on its own.
+`--docker` needs port 8000 free. Run it on its own. `--browser` needs what the browser tests below need; it is slower
+than the plain run, but quicker than running the two one after the other.
 
-Browser tests use the running site at iPhone and laptop size. They are not part of the checks above:
+Browser tests use the running site at iPhone and laptop size. The checks above leave them out unless asked:
 
 ```sh
 python -m pytest -m browser

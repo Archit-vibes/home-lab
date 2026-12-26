@@ -20,6 +20,8 @@ from tests.browser.site import OpenPerson, Person, Site
 # The installed Edge; "chromium" is Playwright's own download (README.md).
 CHANNEL = os.environ.get("JARVIS_TEST_BROWSER") or "msedge"
 BUILD_SECONDS = 60
+# A folder with the page already built from this source; `scripts/check.py --browser` sets it.
+WEB_DIR = "JARVIS_TEST_WEB_DIR"
 LAPTOP: dict[str, Any] = {"viewport": {"width": 1366, "height": 768}}
 
 
@@ -42,13 +44,24 @@ def browser(playwright: Playwright) -> Iterator[Browser]:
         yield launched
 
 
+def given_web() -> Path | None:
+    folder = os.environ.get(WEB_DIR)
+    if not folder:
+        return None
+    assert (Path(folder) / "index.html").is_file(), f"{WEB_DIR}={folder} has no index.html"
+    return Path(folder)
+
+
 @pytest.fixture(scope="session")
 def web(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The page built from the current source, apart from `web/dist`. The workers of one run share it.
+    """The page built from the current source, apart from `web/dist`, unless one is given. The workers of one run
+    share it.
 
     Vite refuses a second build of the same project, so whoever finds one running (another worker, or a check
     started by hand) waits for it.
     """
+    if given := given_web():
+        return given
     base = tmp_path_factory.getbasetemp()
     shared = (base.parent if "PYTEST_XDIST_WORKER" in os.environ else base) / "web-dist"
     own = tmp_path_factory.mktemp("web") / "dist"

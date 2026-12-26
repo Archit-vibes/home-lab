@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Run every check in parallel. With `--docker`, build the image beside them, then check the speech packages, start
-the app and request its health.
+"""Run every check in parallel. With `--browser`, run the browser tests beside them once the web build has made the
+page. With `--docker`, build the image beside them, check the speech packages, start the app and ask for its health.
 
 Run it with the project's Python (see README.md). Exit status: 0 everything passed, 1 something failed.
 """
@@ -19,7 +19,7 @@ import sys
 import time
 import urllib.request
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,6 +51,8 @@ class Check:
     command: Sequence[str]
     cwd: Path = ROOT
     env: Mapping[str, str] | None = None
+    # The name of an earlier check that has to pass before this one starts.
+    after: str | None = None
 
 
 @dataclass(frozen=True)
@@ -93,9 +95,20 @@ def show(result: Result) -> None:
     sys.stdout.flush()
 
 
+def run_after(check: Check, needed: Future[Result] | None) -> Result:
+    if needed and not needed.result().passed:
+        return Result(check.name, False, 0, f"not run: {check.after} failed")
+    return run(check)
+
+
 def run_together(checks: Sequence[Check]) -> list[Result]:
+    # One thread each, so a check that waits for another never keeps that one from starting.
     with ThreadPoolExecutor(max_workers=max(1, len(checks))) as pool:
-        return list(pool.map(run, checks))
+        started: dict[str, Future[Result]] = {}
+        for check in checks:
+            needed = started[check.after] if check.after else None
+            started[check.name] = pool.submit(run_after, check, needed)
+        return [future.result() for future in started.values()]
 
 
 def show_all(results: Sequence[Result]) -> bool:
@@ -126,6 +139,13 @@ def checks() -> list[Check]:
         Check("web tests", [npm, "test"], web),
         Check("web build", [npm, "run", "build"], web),
     ]
+
+
+def browser_check() -> Check:
+    """The browser tests, on the page `web build` leaves: Vite refuses a second build at the same time."""
+    env = {**os.environ, "JARVIS_TEST_WEB_DIR": str(ROOT / "web" / "dist")}
+    command = [sys.executable, "-m", "pytest", "-m", "browser"]
+    return Check("browser tests", command, env=env, after="web build")
 
 
 def port_free(port: int) -> bool:
@@ -205,6 +225,7 @@ def check_with_docker(local: Sequence[Check]) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run every check.")
     parser.add_argument("--docker", action="store_true", help="also build the image, start it and request health")
+    parser.add_argument("--browser", action="store_true", help="also run the browser tests, after the web build")
     args = parser.parse_args(argv)
     if missing := missing_modules():
         print(
@@ -213,7 +234,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     started = time.monotonic()
-    passed = check_with_docker(checks()) if args.docker else run_parallel(checks())
+    local = [*checks(), *([browser_check()] if args.browser else [])]
+    passed = check_with_docker(local) if args.docker else run_parallel(local)
     print(f"{'ALL PASSED' if passed else 'FAILED'} in {time.monotonic() - started:.0f} s")
     return 0 if passed else 1
 
