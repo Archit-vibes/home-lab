@@ -29,6 +29,14 @@ SPEECH_IMPORTS = (
     "import ctranslate2, faster_whisper, kokoro_onnx, onnxruntime, piper, resemblyzer, torch, webrtcvad; "
     "assert not torch.cuda.is_available(); print('speech packages import together; torch', torch.__version__)"
 )
+# librosa loads lazily, so importing is not enough: run resemblyzer's audio preparation on a generated tone.
+SPEECH_AUDIO = (
+    "import numpy as np; from resemblyzer import preprocess_wav; "
+    "from resemblyzer.audio import wav_to_mel_spectrogram; "
+    "tone = (0.3 * np.sin(np.arange(44100) * 0.0627)).astype(np.float32); "
+    "preprocess_wav(tone, source_sr=22050); "
+    "print('speech audio prepared:', wav_to_mel_spectrogram(tone).shape)"
+)
 
 
 @dataclass(frozen=True)
@@ -144,13 +152,11 @@ def docker_check() -> bool:
     version = git.stdout.strip() or "dev"
     env = {**os.environ, "JARVIS_VERSION": version}
     compose = ["docker", "compose", "-p", f"jarvis-check-{secrets.token_hex(4)}", "-f", str(ROOT / "compose.yaml")]
+    in_image = [*compose, "run", "--rm", "--no-deps", "-T", "jarvis", "python", "-c"]
     steps = [
         Check("image build", [*compose, "build"], env=env),
-        Check(
-            "speech imports",
-            [*compose, "run", "--rm", "--no-deps", "-T", "jarvis", "python", "-c", SPEECH_IMPORTS],
-            env=env,
-        ),
+        Check("speech imports", [*in_image, SPEECH_IMPORTS], env=env),
+        Check("speech audio", [*in_image, SPEECH_AUDIO], env=env),
         Check("container healthy", [*compose, "up", "-d", "--wait", "--wait-timeout", "90"], env=env),
     ]
     passed = True

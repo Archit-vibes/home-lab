@@ -23,7 +23,9 @@ ENV PATH=/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     JARVIS_DATA_DIR=/data \
-    ORT_DISABLE_TELEMETRY=1
+    ORT_DISABLE_TELEMETRY=1 \
+    NUMBA_CACHE_DIR=/tmp/numba
+# NUMBA_CACHE_DIR: librosa (used by resemblyzer) fails to import its audio code when numba has nowhere to write.
 RUN useradd --system --uid 10001 --no-create-home jarvis \
     && install -d -o jarvis -g jarvis /data /models
 WORKDIR /app
