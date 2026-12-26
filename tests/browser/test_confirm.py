@@ -6,10 +6,11 @@ import pytest
 from playwright.sync_api import expect
 
 from core.pipeline import NOT_HERE
-from tests.browser.site import OpenPerson, Person
+from tests.browser.site import RECONNECT_MS, OpenPerson, Person
 
 ASK = "launch the rocket"
 CANCELLED = "Cancelled. Nothing was done."
+ASK_AGAIN = "The connection was lost, so the question was dropped. Ask again if you still want it."
 
 
 def ask(person: Person) -> None:
@@ -131,8 +132,10 @@ def test_a_reload_drops_the_question(person: Person) -> None:
 def test_a_question_does_not_outlive_the_server(person: Person) -> None:
     ask(person)
     person.site.kill()
-    expect(person.button("Yes")).to_be_disabled()
+    expect(person.button("Yes")).to_have_count(0)
     person.site.start()
+    expect(person.send).to_be_enabled(timeout=RECONNECT_MS)
+    expect(person.status).to_have_text(ASK_AGAIN)
     person.page.reload()
     person.connected()
     assert person.say("yes") == "There is nothing to confirm."
