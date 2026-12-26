@@ -29,6 +29,7 @@ Run `bash scripts/timing.sh start <wave> <task> <agent>` when you begin and `bas
 ## Commands and this laptop
 
 - Make slow work finish sooner by running independent parts at the same time (for example `pytest -n 4`, or lint, unit tests and web tests in one call). Run every check you normally would. Never skip, trim or weaken one to save time.
+- While you work, run the tests of the area you are changing. Run the full suite before you hand in and after every merge. Use `-n 8` when nobody else is running tests, otherwise the default `-n 4`.
 - Memory is shared, about 16 GB in total. Only one agent at a time may run speech or face models or the full Docker setup, so mark those tests `models` or `docker` and run them on their own, not in parallel. Speed measurements also run alone.
 - Aim for scripts that measure or check something to finish in about a minute, unless a reliable answer needs longer.
 - Stop only processes and containers you started.

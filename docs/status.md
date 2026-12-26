@@ -3,8 +3,8 @@
 Read this first after a restart.
 
 - **Wave:** 1, core, skill loader, matcher, notes and basic page
-- **Now:** wave 0 is done and tagged. Wave 1 is in its first fix round: 15 tests fail on real bugs (pytest 7, web 1, browser 7).
-- **Open bugs:** 24 open, 0 critical, 0 high, 7 medium, 17 low. See `bugs.md`.
+- **Now:** wave 1 fix round 1 is merged; the top orchestrator's own run passed (1041 pytest, 107 web, 120 browser, Docker). The finders are retesting.
+- **Open bugs:** 24 fixed and waiting for a retest, BS-27 accepted until wave 2.
 - **Waiting for Archit:** nothing blocking. Later: Google project mode (G-25), pass levels (G-20). Tell them about the WiZ firmware risk (R-125) again before they buy. The repo is public by their choice (D-001).
 - **Next step:** retest the fixes, push and tag wave 1, then wave 2 with five build agents. Until unlock exists the app lets everyone in, so it stays on 127.0.0.1.
 

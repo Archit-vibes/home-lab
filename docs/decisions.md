@@ -76,6 +76,7 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | D-055 | 1 | More ways to say a day and time (BL-37) | Keep the short list / add forms speech to text is likely to write | Add "5th March", "March 5th", "12 noon" and "5.30 pm". "next Friday" stays refused, with a question, because it can mean two dates | Clear forms should work; unclear ones are never guessed | bug-logic raised it | top orchestrator | Easy |
 | D-056 | 1 | Other containers on the laptop can reach the app before unlock exists (BS-27) | Fix now / accept until wave 2 | Accept until the wave 2 unlock, then retest | Test data only, and the port is not reachable from the network | quality orchestrator | top orchestrator | Not needed |
 | D-057 | 1 | The first push came before the secrets check existed (R-155) | Fail / excuse | Excused. The whole history has been scanned since and passes | It cannot be redone | quality orchestrator | top orchestrator | Not needed |
+| D-058 | 1 | Side effects of fix round 1 | Accept / change | Accept: a skill whose phrase starts with an installed personality's name is skipped; `.gitignore` drops images and audio except the listed folders; `read_count` is capped at 100; skill routers with start-up hooks are refused; at most 96 connections and 64 sockets | Each keeps the app running or private data out of git. The connection limits assume the models use up to 2 GB, so measure that in wave 2 | build orchestrator | top orchestrator | Easy |
 
 ## Still open
 
