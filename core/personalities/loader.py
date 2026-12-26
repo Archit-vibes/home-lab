@@ -88,25 +88,52 @@ def _names(personality: Personality) -> tuple[str, ...]:
     return (personality.name, *personality.also_heard_as)
 
 
-def load(
-    directory: Path, known: Set[str], name_similarity: int, first_words: Set[str], log: SafeLogger
-) -> list[tuple[Personality, Path]]:
-    """Each accepted personality with its avatar file. Those already known win, then folder order."""
-    reserved = first_words | {"yes", "no"}
+def _read_all(directory: Path, known: Set[str], log: SafeLogger | None) -> list[tuple[Personality, Path]]:
+    """Every readable folder: those already known first, then folder order."""
     folders = sorted(
         (path for path in directory.glob("*") if path.is_dir() and not path.name.startswith((".", "_"))),
         key=lambda path: (path.name not in known, path.name),
     )
-    accepted: list[tuple[Personality, Path]] = []
+    found: list[tuple[Personality, Path]] = []
     for folder in folders:
         try:
-            personality, avatar = _read(folder)
+            found.append(_read(folder))
         except Exception as exc:
-            log.exception("personality_skipped", exc, folder=folder.name)
-            continue
+            if log:
+                log.exception("personality_skipped", exc, folder=folder.name)
+    return found
+
+
+def _held(found: list[tuple[Personality, Path]], known: Set[str], default: str) -> set[str]:
+    """The ids no command word can remove: the known ones and the default, or else the first."""
+    held = {personality.id for personality, _ in found if personality.id in known or personality.id == default}
+    return held or {personality.id for personality, _ in found[:1]}
+
+
+def held_names(directory: Path, known: Set[str], default: str) -> set[str]:
+    """The normalised names that no skill's phrase may start with."""
+    found = _read_all(directory, known, None)
+    held = _held(found, known, default)
+    return {normalize(name) for personality, _ in found if personality.id in held for name in _names(personality)}
+
+
+def load(
+    directory: Path,
+    known: Set[str],
+    name_similarity: int,
+    first_words: Set[str],
+    log: SafeLogger,
+    default: str,
+) -> list[tuple[Personality, Path]]:
+    """Each accepted personality with its avatar file. Those already known win, then folder order."""
+    found = _read_all(directory, known, log)
+    held = _held(found, known, default)
+    accepted: list[tuple[Personality, Path]] = []
+    for personality, avatar in found:
         names = _names(personality)
+        reserved = {"yes", "no"} if personality.id in held else first_words | {"yes", "no"}
         if any(normalize(name) in reserved for name in names):
-            log.error("personality_name_is_a_command_word", folder=folder.name)
+            log.error("personality_name_is_a_command_word", folder=personality.id)
             continue
         clash = next(
             (
@@ -117,7 +144,7 @@ def load(
             None,
         )
         if clash:
-            log.error("personality_name_too_alike", folder=folder.name, personality=clash.id)
+            log.error("personality_name_too_alike", folder=personality.id, personality=clash.id)
             continue
         accepted.append((personality, avatar))
     return accepted

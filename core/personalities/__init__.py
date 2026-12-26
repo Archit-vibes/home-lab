@@ -29,6 +29,11 @@ class Personality:
     replies: Mapping[str, tuple[str, ...]]  # `file:` entries already read
 
 
+def known_ids(stored: str | None) -> set[str]:
+    """The ids in the `known_personalities` setting."""
+    return set(json.loads(stored)) if stored else set()
+
+
 class Personalities:
     def __init__(self, db: Database, directory: Path, default: str) -> None:
         self._db = db
@@ -42,8 +47,8 @@ class Personalities:
         from core.personalities.loader import load  # it builds `Personality`, so it cannot be imported above
 
         row = await self._db.fetch_one("SELECT value FROM settings WHERE key = ?", (KNOWN,))
-        known = set(json.loads(row["value"])) if row else set()
-        loaded = load(self._directory, known, name_similarity, first_words, log)
+        known = known_ids(row["value"] if row else None)
+        loaded = load(self._directory, known, name_similarity, first_words, log, self._default)
         if not loaded:
             raise RuntimeError(f"no personality could be loaded from {self._directory}")
         self._loaded = {personality.id: personality for personality, _ in loaded}

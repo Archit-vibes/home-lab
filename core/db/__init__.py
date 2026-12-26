@@ -75,15 +75,18 @@ class Database:
     async def transaction(self) -> AsyncIterator[Transaction]:
         """All or nothing. Inside it use only the yielded object: the database itself raises."""
         async with self._locked():
-            await self._connection.execute("BEGIN IMMEDIATE")
-            self._open = object()
-            marker = self._inside.set(self._open)
             try:
-                yield Transaction(self._connection)
+                await self._connection.execute("BEGIN IMMEDIATE")
+                self._open = object()
+                marker = self._inside.set(self._open)
+                try:
+                    yield Transaction(self._connection)
+                finally:
+                    self._open = None
+                    self._inside.reset(marker)
+                await self._connection.execute("COMMIT")
             except BaseException:
-                await self._connection.execute("ROLLBACK")
+                # Also after a cancelled or failed BEGIN or COMMIT: the statement runs on in its thread, and
+                # this one is queued behind it. It does nothing when no transaction is open.
+                await self._connection.rollback()
                 raise
-            finally:
-                self._open = None
-                self._inside.reset(marker)
-            await self._connection.execute("COMMIT")

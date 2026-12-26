@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from core.context import Context, iso_utc
 from core.skills.api import Reply
 
 DEFAULT_READ_COUNT = 5
+MAX_READ_COUNT = 100
 SAVED = "Noted."
 NONE_YET = "You have no notes."
+
+
+def check_config(config: Mapping[str, Any]) -> str | None:
+    count = config.get("read_count", DEFAULT_READ_COUNT)
+    if type(count) is int and 0 < count <= MAX_READ_COUNT:  # `true` is not a count
+        return None
+    return f"read_count must be a whole number from 1 to {MAX_READ_COUNT}."
 
 
 async def add(ctx: Context, text: str) -> Reply:

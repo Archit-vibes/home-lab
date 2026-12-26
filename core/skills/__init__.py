@@ -44,6 +44,21 @@ class Skills:
         self._http = http
         self._log = log
         self._personalities = personalities
+        self._refused = {skill.name: reason for skill in loaded if (reason := self._check_config(skill))}
+
+    def _check_config(self, skill: Skill) -> str | None:
+        """Why the skill's settings are refused, asked once at start."""
+        if skill.check_config is None:
+            return None
+        try:
+            reason = skill.check_config(self._settings.config.skills.get(skill.name, {}))
+        except Exception as exc:
+            self._log.exception("skill_config_bad", exc, skill=skill.name)
+            return f"{skill.name} is not set up: its settings could not be checked."
+        if reason is None:
+            return None
+        self._log.error("skill_config_bad", skill=skill.name)
+        return f"{skill.name} is not set up: {reason}"
 
     def all(self) -> list[Skill]:
         return list(self._skills.values())
@@ -60,7 +75,9 @@ class Skills:
         )
 
     def missing(self, name: str) -> str | None:
-        """The message for a skill whose `requires` entries are not all there."""
+        """The message for a skill whose `requires` entries are not all there, or whose settings are refused."""
+        if name in self._refused:
+            return self._refused[name]
         requires = self._skills[name].manifest.requires
         section = self._settings.config.skills.get(name, {})
         names = [env for env in requires.env if self._settings.secret(env) is None]

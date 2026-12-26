@@ -58,6 +58,12 @@ def _files(folder: Path) -> dict[int, Path]:
     return files
 
 
+def _no_transaction_control(action: int, *_: str | None) -> int:
+    """A file that could end its own transaction could leave half its tables behind."""
+    refused = action in (sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_SAVEPOINT)
+    return sqlite3.SQLITE_DENY if refused else sqlite3.SQLITE_OK
+
+
 def migrate(connection: sqlite3.Connection, owner: str, folder: Path) -> None:
     """Bring `owner`'s tables up to date. Raises when the database is newer than the code, or a file fails."""
     files = _files(folder)
@@ -68,12 +74,16 @@ def migrate(connection: sqlite3.Connection, owner: str, folder: Path) -> None:
     for version in sorted(files.keys() - applied):
         connection.execute("BEGIN IMMEDIATE")
         try:
-            for statement in _statements(files[version].read_text(encoding="utf-8")):
-                connection.execute(statement)
+            connection.set_authorizer(_no_transaction_control)
+            try:
+                for statement in _statements(files[version].read_text(encoding="utf-8")):
+                    connection.execute(statement)
+            finally:
+                connection.set_authorizer(None)
             connection.execute(
                 "INSERT INTO schema_migrations VALUES (?, ?, ?)", (owner, version, iso_utc(datetime.now(UTC)))
             )
         except BaseException:
-            connection.execute("ROLLBACK")
+            connection.rollback()  # does nothing if the failed statement already ended the transaction
             raise
         connection.execute("COMMIT")
