@@ -41,7 +41,7 @@ python scripts/check.py --docker   # then builds the image, starts it, asks for 
 ## Before every push
 
 ```sh
-python scripts/check_secrets.py          # commits and tags that are not on the remote yet
+python scripts/check_secrets.py          # commits on any local branch or tag that are not on the remote yet
 python scripts/check_secrets.py --all    # all of history
 ```
 

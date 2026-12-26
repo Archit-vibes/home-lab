@@ -156,6 +156,17 @@ def test_unpushed_tag_outside_head_is_checked(repo: Repo) -> None:
     assert repo.rules() == {"github-token"}
 
 
+def test_unpushed_branch_that_is_not_checked_out_is_checked(repo: Repo, tmp_path: Path) -> None:
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], env=repo.env, check=True)
+    repo.git("remote", "add", "origin", str(remote))
+    repo.git("push", "-q", "origin", "main")
+    repo.git("checkout", "-q", "-b", "side")
+    repo.commit({"a.txt": TOKEN})
+    repo.git("checkout", "-q", "main")
+    assert repo.rules() == {"github-token"}
+
+
 def test_content_added_in_a_merge_commit_is_found(repo: Repo) -> None:
     repo.git("checkout", "-q", "-b", "side")
     repo.commit({"side.txt": "side"})

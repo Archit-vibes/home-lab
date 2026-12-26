@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Refuse to push secrets or personal data (R-154, R-155). Standard library only.
 
-Scans every commit reachable from HEAD and local tags that is not on the remote, or all branches and tags with
-`--all`: each added or changed file version, commit and tag messages, and author, committer and tagger emails.
+Scans every commit reachable from HEAD, local branches and local tags that is not on the remote, or with `--all`
+all of history, remote-tracking branches included: each added or changed file version, commit and tag messages, and
+author, committer and tagger emails.
 Prints commit, file, line and rule, never the value found. Exit status: 0 clean, 1 findings, 2 could not check.
 """
 
@@ -208,11 +209,13 @@ class Objects:
 
 
 def commits_to_check(repo: Path, everything: bool, remote: str) -> list[str]:
+    # Any local branch can be pushed, checked out or not.
+    revisions = ["HEAD", "--branches", "--tags"]
     if everything:
-        revisions = ["HEAD", "--branches", "--tags", "--remotes"]
+        revisions.append("--remotes")
     else:
         # Without such a remote nothing is excluded, so all of history is checked.
-        revisions = ["HEAD", "--tags", "--not", f"--remotes={remote}"]
+        revisions += ["--not", f"--remotes={remote}"]
     return git(repo, "rev-list", "--reverse", *revisions, "--").decode().split()
 
 
