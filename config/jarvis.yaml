@@ -3,8 +3,8 @@ timezone: Asia/Kolkata
 session: {idle_minutes: 20, ask_face_on_reload: false}
 pin: {min_digits: 6, max_attempts: 5, lock_minutes: 15}
 limits: {text_chars: 2000, phrase_chars: 200, clip_seconds: 30, clip_bytes: 5242880, image_bytes: 2097152,
-  connections: 96, header_seconds: 10, body_seconds: 60, open_body_bytes: 33554432, sockets: 64, open_clips: 4,
-  clip_open_seconds: 90, pending_commands: 256}
+  connections: 96, header_seconds: 10, body_seconds: 60, send_seconds: 60, open_body_bytes: 33554432,
+  sockets: 64, open_clips: 4, clip_open_seconds: 90, pending_commands: 256}
 match: {cutoff: 85, margin: 5, suggest_cutoff: 60}
 confirm: {expires_seconds: 60}
 outbound_timeout_s: 10

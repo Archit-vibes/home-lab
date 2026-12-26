@@ -15,6 +15,11 @@
 *.[Oo][Pp][Uu][Ss]
 *.[Ff][Ll][Aa][Cc]
 *.[Nn][Pp][YyZz]
+*.[Mm][Oo][Vv]
+*.[Aa][Aa][Cc]
+*.[Aa][Mm][Rr]
+*.[Cc][Aa][Ff]
+*.3[Gg][Pp]
 !personalities/*/avatar.png
 !web/public/**
 !docs/images/**
@@ -22,6 +27,10 @@
 .[Ee][Nn][Vv]
 .[Ee][Nn][Vv].*
 *.[Ee][Nn][Vv]
+.[Ee][Nn][Vv][Rr][Cc]
+[Ee][Nn][Vv].[Ll][Oo][Cc][Aa][Ll]
+[Ee][Nn][Vv].[Pp][Rr][Oo][Dd]*
+*.[Ee][Nn][Vv].*
 *.[Pp][Ee][Mm]
 *.[Kk][Ee][Yy]
 *.[Pp]12
@@ -43,6 +52,22 @@ id_ecdsa*
 *.[Dd][Bb]-*
 *.[Dd][Bb].*
 *.[Ss][Qq][Ll][Ii][Tt][Ee]*
+*.[Dd][Bb]_*
+*.[Ss][Qq][Ll]
+*.[Dd][Uu][Mm][Pp]
+!**/migrations/[0-9]*.sql
+# Logs, archives, mail exports and pickled data
+*.[Ee][Mm][Ll]
+*.[Mm][Bb][Oo][Xx]
+*.[Ll][Oo][Gg]
+*.[Zz][Ii][Pp]
+*.[Tt][Aa][Rr]
+*.[Tt][Aa][Rr].*
+*.[Tt][Gg][Zz]
+*.[Gg][Zz]
+*.7[Zz]
+*.[Pp][Ii][Cc][Kk][Ll][Ee]
+*.[Pp][Kk][Ll]
 !.env.example
 # personal data
 /data/
