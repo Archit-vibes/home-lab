@@ -26,7 +26,9 @@ VOLUME = "jarvis-modeltest-models"
 MOUNTS = ("tests", "scripts", "pyproject.toml")
 INSIDE = (
     "python -m core.voice.fetch && python -m core.auth.fetch && "
-    'exec python -m pytest -m models -n 0 -p no:cacheprovider "$@"'
+    # These two folders need packages this image does not have, and hold no `models` test.
+    "exec python -m pytest -m models -n 0 -p no:cacheprovider --ignore=tests/browser --ignore=tests/scripts "
+    '"$@"'
 )
 
 
