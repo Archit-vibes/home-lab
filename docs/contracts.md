@@ -41,8 +41,8 @@ requirements.lock requirements-dev.lock requirements-speech.lock
 
 Wave 1 creates `core/auth`, `core/voice` and `core/dashboard` with the stubs and empty routers named below, so wave 2
 never edits a shared file. Shared files (the rest of `core/`, `config/`, root files, `web/src` outside the folders above)
-and new dependencies are changed by request to the build orchestrator. Before wave 2 starts the orchestrator has
-`core/audio.py` written and `av` and `psutil` added to the runtime dependencies.
+and new dependencies are changed by request to the build orchestrator. Wave 1 writes `core/audio.py`; `av`, `psutil`
+and `jellyfish` are runtime dependencies already, so wave 2 starts without touching them.
 
 ## 2. Settings, config file, `.env`
 R-014 R-027 R-074 R-085 R-087 R-128 R-132 R-153 R-162 R-200
@@ -78,7 +78,7 @@ face: {cutoff: 0.5, min_photos: 5, max_photos: 10}
 voice_enrol: {min_clips: 10, max_clips: 20}
 backup: {hour: 3, keep: 14}
 stats: {interval_seconds: 5}
-skills:                       # free section, one mapping per skill; core does not read it
+skills:                       # free section, one mapping per skill; core does not read it and its default is empty
   notes: {read_count: 5}
   calendar: {calendar_id: primary, event_minutes: 60}
   mail: {max_listed: 5}
@@ -306,10 +306,15 @@ All under `/api`; JSON in and out unless stated. Everything else under `/` serve
 
 **Checks**, in one ASGI middleware, so no route can forget them:
 - `Host` must be the host of an allowed origin, `127.0.0.1` or `localhost`; else 403.
+- While the auth stub is in place (`core.auth.IS_STUB`): the app refuses to start if any site origin's host is not
+  `127.0.0.1` or `localhost`, and a request or handshake whose peer address is neither loopback nor the container's
+  default gateway gets 403 (R-203, C-07). `tests/core/test_auth_stub.py` fails once `docs/reports/wave-2/summary.md`
+  exists and the stub is still there.
 - Methods other than GET and HEAD, and the WebSocket handshake, need an `Origin` in `site_origins`; else 403 `bad_origin`.
 - Every `/api` path needs a session except the **exempt** list: `GET /api/health`, `GET /api/auth/status`,
   `POST /api/auth/face`, `POST /api/auth/pin`. Static files are exempt. No session: 401 `locked`.
-- Bodies over their limit: 413. A route reads audio or image bytes from the raw body, never multipart (no temp files).
+- Bodies over their limit: 413. The limit is `clip_bytes` for `audio/*`, `image_bytes` for `image/*`, else 64 KiB.
+  Text over `text_chars` is also 413. An unhandled error is logged by `SafeLogger` and answered 500 `error`. A route reads audio or image bytes from the raw body, never multipart (no temp files).
 
 Error body: `{"error": {"code": "locked", "message": "Unlock first."}}`. Codes: `bad_request` 400, `locked` and `no_match`
 401, `bad_origin` 403, `not_found` 404, `conflict` 409, `too_large` 413, `pin_locked` 429, `unavailable` 503.
@@ -319,8 +324,10 @@ Error body: `{"error": {"code": "locked", "message": "Unlock first."}}`. Codes: 
 class Session: id: str; expires_at: datetime | None
 async def authenticate(token: str | None) -> Session | None    # never extends the session
 async def touch(session: Session) -> None      # restarts the idle time
+def init(state) -> None                        # state is app.state; called once at start (wave 1 stub: nothing)
+IS_STUB: bool                                  # True only for the wave 1 stub; wave 2 removes the stub
 async def verify_speaker(audio: Audio) -> bool # wave 1 stub and no voice profile: False
-router: APIRouter                              # the /api/auth and /api/enroll routes
+router: APIRouter                              # under /api: the auth and enroll routes (stub: GET /auth/status only)
 def load_models(settings) -> tuple[SpeakerModel, FaceModel]    # wave 1 stub returns (None, None)
 ```
 
@@ -366,6 +373,14 @@ GETs, pings and rejected clips never do (D-010). The session lives across reload
 Enrolment keeps only embeddings, in memory until `finish`; each sample's bytes are dropped once embedded. A first
 enrolment therefore needs a PIN session, and the PIN is set from the terminal: `python -m core.auth.set_pin` (typed at a
 prompt); `python -m core.auth.clear_lock` (D-009, D-012). The PIN hash is scrypt with a random salt.
+
+**Who builds which route:** wave 1 builds health, the stub's auth status, command, confirm and the three personality
+routes. History, actions, commands and stats are on `core.dashboard.router` (under `/api`, empty in wave 1) and enroll,
+pin, face and lock on `core.auth.router`. `core.dashboard` also exports `schedule(scheduler, state) -> None` (wave 1:
+nothing), called at start, for the backup job.
+
+Notes routes (skill router): `GET /api/skills/notes/items` returns
+`{"items":[{"id":1,"text":"…","created_at":"…Z"}]}`, all notes, newest first; the web screen `notes` lists them (R-026).
 
 Smart home routes (skill router): `GET /api/skills/smarthome/devices` returns
 `{"items":[{"id":1,"name":"desk light","entity_id":"light.x","state":"on|off|offline"}]}`; `GET …/entities` returns
@@ -464,10 +479,15 @@ replies:
   tell me a monologue: ["file: monologue-1.txt"]
 ```
 
-All keys except `also_heard_as` and `pitch` are required; a bad folder is skipped with a log line. A name or mishearing is
-refused if `rapidfuzz.fuzz.ratio` with another's is at or above `name_similarity`, or it equals the first word of a phrase,
-`yes` or `no`; personalities already in `known_personalities` win, then folder order. Loaded at start. If the stored active
-one is gone, `personalities.default` or the first installed is used.
+All keys except `also_heard_as` and `pitch` are required; a bad folder is skipped with a log line.
+
+**Too alike (D-044):** every `name` and `also_heard_as` entry of one personality is compared with every one of another's.
+The newcomer is refused if, for any pair, the spelling is too alike (`rapidfuzz.fuzz.ratio` of the normalised texts is at
+or above `name_similarity`) or the sound is: equal, non-empty `jellyfish.metaphone` codes of the letters with spaces
+removed. A name or mishearing is also refused if it equals the first word of a phrase, `yes` or `no`. Tests keep the
+pairs that must be refused (Jarvis/Jervis, Yuki/Yuuki, Yuki/Yookey) and allowed (Jarvis/Friday, Jarvis/Yuki).
+Personalities already in `known_personalities` win, then folder order. Loaded at start. If the stored active one is gone,
+`personalities.default` or the first installed is used. The log line names both folders.
 
 **Audio cache:** `<data_dir>/audio/<sha256(engine|voice|pitch|sentence)>.wav`. Written only for greetings, fillers, replies,
 monologues, `fixed_lines` and `Reply(fixed=True)`, and made at start where known. Changed text gives a new name. Anything
@@ -508,7 +528,8 @@ export default { id: "editor", title: "Commands", order: 20, component: Editor }
 // src/registry.ts collects them with import.meta.glob(..., { eager: true })
 ```
 
-Panels stack on the home screen; screens are reached from its menu. Wave 1 writes `src/api/client.ts` (fetch),
+Panels stack on the home screen; screens are reached from its menu. The text box, reply area and Yes and No buttons are
+the panel `command`. Wave 1 writes `src/api/client.ts` (fetch),
 `src/api/socket.ts` (the WebSocket, with audio frame callbacks) and `src/api/types.ts`; a feature keeps its own calls and
 types in `api.ts` inside its folder. On 401 or `locked` the client shows the screen with id `unlock`.
 
@@ -525,5 +546,6 @@ R-078 R-144 R-145 R-147 R-148 R-161 R-164 R-170 R-171 R-174 R-196 R-205
   logs failures and shows the last result on the dashboard. `python -m core.dashboard.backup` runs it by hand.
 - Python 3.13, every version pinned (`requirements.lock`); image tags fixed.
 - pytest markers: `models` (loads real models) and `docker` (needs Docker); both are excluded by default and run alone.
-  `python scripts/check.py` runs lint, types, tests and web checks in parallel; `--docker` then builds and checks health.
+  `python scripts/check.py` runs lint, types, tests and web checks in parallel; `--docker` builds the image beside them,
+  then runs the two speech checks together and checks health. Run it with the `.venv` Python.
   `python scripts/check_secrets.py` before every push.

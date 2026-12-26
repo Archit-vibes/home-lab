@@ -31,9 +31,11 @@ serves the page with live reload and passes `/api` to port 8000.
 
 ## Check
 
+Run these with the `.venv` Python (activate it as in Setup, or call it by path):
+
 ```sh
 python scripts/check.py            # ruff, mypy, pytest, web lint, types, tests and build, in parallel
-python scripts/check.py --docker   # then builds the image, starts it, asks for health and removes it
+python scripts/check.py --docker   # also builds the image, starts it, asks for health and removes it
 ```
 
 `--docker` needs port 8000 free. Run it on its own.

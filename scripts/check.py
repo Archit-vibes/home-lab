@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Run every check in parallel. With `--docker`, then build the image, start it and request its health.
+"""Run every check in parallel. With `--docker`, build the image beside them, then check the speech packages, start
+the app and request its health.
 
 Run it with the project's Python (see README.md). Exit status: 0 everything passed, 1 something failed.
 """
@@ -7,6 +8,7 @@ Run it with the project's Python (see README.md). Exit status: 0 everything pass
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import secrets
@@ -24,6 +26,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PORT = 8000
 FAILURE_LINES = 60
+# Modules that exist only where requirements-dev.lock was installed.
+NEEDED_MODULES = ("fastapi", "mypy", "pytest", "ruff")
 # Import only: no model is loaded.
 SPEECH_IMPORTS = (
     "import ctranslate2, faster_whisper, kokoro_onnx, onnxruntime, piper, resemblyzer, torch, webrtcvad; "
@@ -87,12 +91,23 @@ def show(result: Result) -> None:
     sys.stdout.flush()
 
 
-def run_parallel(checks: Sequence[Check]) -> bool:
-    with ThreadPoolExecutor(max_workers=len(checks)) as pool:
-        results = list(pool.map(run, checks))
+def run_together(checks: Sequence[Check]) -> list[Result]:
+    with ThreadPoolExecutor(max_workers=max(1, len(checks))) as pool:
+        return list(pool.map(run, checks))
+
+
+def show_all(results: Sequence[Result]) -> bool:
     for result in results:
         show(result)
     return all(result.passed for result in results)
+
+
+def run_parallel(checks: Sequence[Check]) -> bool:
+    return show_all(run_together(checks))
+
+
+def missing_modules() -> list[str]:
+    return [name for name in NEEDED_MODULES if importlib.util.find_spec(name) is None]
 
 
 def checks() -> list[Check]:
@@ -143,53 +158,60 @@ def request_app(version: str) -> Result:
     return Result("health and page", passed, time.monotonic() - started, output)
 
 
-def docker_check() -> bool:
-    """Build, start, ask and remove, under a project name of its own so that nothing else is touched."""
+def check_with_docker(local: Sequence[Check]) -> bool:
+    """Run `local` while the image builds; then check, start, ask and remove it.
+
+    The compose project gets a name of its own, so that nothing else is touched.
+    """
     if not port_free(PORT):
         show(Result("docker", False, 0, f"port {PORT} is in use; stop what you started on it and run again"))
+        run_parallel(local)
         return False
     git = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False)
     version = git.stdout.strip() or "dev"
     env = {**os.environ, "JARVIS_VERSION": version}
     compose = ["docker", "compose", "-p", f"jarvis-check-{secrets.token_hex(4)}", "-f", str(ROOT / "compose.yaml")]
     in_image = [*compose, "run", "--rm", "--no-deps", "-T", "jarvis", "python", "-c"]
-    steps = [
-        Check("image build", [*compose, "build"], env=env),
+    speech = [
         Check("speech imports", [*in_image, SPEECH_IMPORTS], env=env),
         Check("speech audio", [*in_image, SPEECH_AUDIO], env=env),
-        Check("container healthy", [*compose, "up", "-d", "--wait", "--wait-timeout", "90"], env=env),
     ]
-    passed = True
-    try:
-        for step in steps:
-            result = run(step)
-            show(result)
-            if not result.passed:
-                passed = False
-                if step.name == "container healthy":
-                    show(
-                        run(Check("container log (for the failure above)", [*compose, "logs", "--tail", "50"], env=env))
-                    )
-                break
-        if passed:
-            result = request_app(version)
-            show(result)
-            passed = result.passed
-    finally:
-        # --rmi local removes the image tag this run built; Docker's build cache stays.
-        removed = run(Check("remove", [*compose, "down", "--volumes", "--remove-orphans", "--rmi", "local"], env=env))
-        show(removed)
-    return passed and removed.passed
+    up = Check("container healthy", [*compose, "up", "-d", "--wait", "--wait-timeout", "90"], env=env)
+
+    def start_and_ask() -> bool:
+        if not run_parallel([Check("image build", [*compose, "build"], env=env)]):
+            return False
+        if not run_parallel(speech):
+            return False
+        if not run_parallel([up]):
+            run_parallel([Check("container log (for the failure above)", [*compose, "logs", "--tail", "50"], env=env)])
+            return False
+        return show_all([request_app(version)])
+
+    with ThreadPoolExecutor(max_workers=1) as background:
+        checked = background.submit(run_together, local)
+        try:
+            passed = start_and_ask()
+        finally:
+            # --rmi local removes the image tag this run built; Docker's build cache stays.
+            down = [*compose, "down", "--volumes", "--remove-orphans", "--rmi", "local"]
+            removed = run_parallel([Check("remove", down, env=env)])
+        local_passed = show_all(checked.result())
+    return passed and removed and local_passed
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run every check.")
     parser.add_argument("--docker", action="store_true", help="also build the image, start it and request health")
     args = parser.parse_args(argv)
+    if missing := missing_modules():
+        print(
+            f"This Python has no {', '.join(missing)}. Run the project's: .venv/Scripts/python scripts/check.py "
+            "(Linux: .venv/bin/python). See README.md."
+        )
+        return 1
     started = time.monotonic()
-    passed = run_parallel(checks())
-    if args.docker:
-        passed = docker_check() and passed
+    passed = check_with_docker(checks()) if args.docker else run_parallel(checks())
     print(f"{'ALL PASSED' if passed else 'FAILED'} in {time.monotonic() - started:.0f} s")
     return 0 if passed else 1
 
