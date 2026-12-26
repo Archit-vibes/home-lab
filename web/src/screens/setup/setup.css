@@ -1,0 +1,11 @@
+.setup video {
+  display: block;
+  width: 100%;
+  max-height: 50dvh;
+  margin-bottom: 0.5rem;
+  transform: scaleX(-1); /* as in a mirror */
+}
+
+.setup button {
+  margin: 0 0.5rem 0.5rem 0;
+}

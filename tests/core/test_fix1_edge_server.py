@@ -20,6 +20,7 @@ from websockets.sync.client import ClientConnection, connect
 from websockets.typing import Origin
 
 from core.config import ROOT
+from tests.fakes.app import sign_in_to_server
 
 START_SECONDS = 30
 WAIT = 15  # far beyond any limit set here, so that a missing limit fails instead of hanging
@@ -34,6 +35,7 @@ def image_command() -> list[str]:
 @dataclass(frozen=True)
 class Server:
     port: int
+    cookie: str = ""  # of a session made with the PIN
 
     @property
     def origin(self) -> str:
@@ -44,7 +46,10 @@ class Server:
 
     def post(self, text: str = "what time is it") -> httpx.Response:
         return httpx.post(
-            f"{self.origin}/api/command", json={"text": text}, headers={"Origin": self.origin}, timeout=WAIT
+            f"{self.origin}/api/command",
+            json={"text": text},
+            headers={"Origin": self.origin, "Cookie": self.cookie},
+            timeout=WAIT,
         )
 
     def raw(self, request: str) -> socket.socket:
@@ -55,7 +60,7 @@ class Server:
     def unfinished(self, length: int) -> socket.socket:
         """A request that promises `length` bytes of audio and never sends the last one."""
         connection = self.raw(
-            f"POST /api/command HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {self.origin}\r\n"
+            f"POST /api/command HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {self.origin}\r\nCookie: {self.cookie}\r\n"
             f"Content-Type: audio/webm\r\nContent-Length: {length}\r\n\r\n"
         )
         connection.sendall(b"x" * (length - 1))
@@ -63,7 +68,7 @@ class Server:
 
     def websocket(self) -> ClientConnection:
         url = f"ws://127.0.0.1:{self.port}/api/ws"
-        return connect(url, origin=Origin(self.origin), open_timeout=WAIT)
+        return connect(url, origin=Origin(self.origin), additional_headers={"Cookie": self.cookie}, open_timeout=WAIT)
 
 
 def read_all(connection: socket.socket) -> bytes:
@@ -110,7 +115,7 @@ def serve(tmp_path: Path) -> Iterator[Callable[..., Server]]:
         while process.poll() is None and time.monotonic() < deadline:  # it logs no "running on" line
             with suppress(httpx.TransportError):
                 server.health()
-                return server
+                return Server(port, sign_in_to_server(tmp_path / "data", server.origin))
         pytest.fail(f"the server did not start: {log_file.read_text(encoding='utf-8')}")
 
     yield start

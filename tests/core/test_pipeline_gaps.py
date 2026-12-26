@@ -8,10 +8,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from core import auth
 from core.app import create_app
 from core.pipeline import CommandResult
-from tests.fakes.app import FakeClock, add_skill, history, local_client, query, say, settings_for
+from tests.fakes.app import FakeClock, add_skill, history, local_client, query, say, session_of, settings_for
 from tests.fakes.demo_skill import calls, with_demo
 
 ODD_MANIFEST = """
@@ -62,7 +61,7 @@ def spoken_yes(client: TestClient, clock: FakeClock, speech_seconds: float) -> C
         result: CommandResult = await pipeline.run_text(
             "yes",
             source="voice",
-            session=auth.Session("local", None),
+            session=session_of(client),
             speech_seconds=speech_seconds,
             recorded_at=clock.utcnow() + timedelta(seconds=1),
         )

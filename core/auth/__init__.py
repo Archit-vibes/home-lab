@@ -1,59 +1,73 @@
-"""Session check: the wave 1 STUB, which lets everyone in (contracts section 7).
-
-It is safe only on this machine, so `core.middleware` refuses other peers and other site origins while `IS_STUB` is
-true. Wave 2 replaces this package.
-"""
+"""Unlock: sessions, the PIN, face and the speaker check (contracts sections 7, 9 and 14)."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Any
+import asyncio
+from pathlib import Path
 
-from fastapi import APIRouter, Request
 from starlette.datastructures import State
 
+from core.auth import profiles, sessions
+from core.auth.models import Resemblyzer, SFace
+from core.auth.routes import router
+from core.auth.sessions import Session
 from core.config import Settings
-from core.models import Audio, FaceModel, SpeakerModel
+from core.context import SafeLogger
+from core.models import Audio, FaceModel, ModelUnavailable, SpeakerModel, run
 
-IS_STUB = True
-router = APIRouter()
+__all__ = ["Session", "authenticate", "init", "load_models", "router", "touch", "verify_speaker"]
+
+_state: State | None = None
 
 
-@dataclass(frozen=True)
-class Session:
-    id: str
-    expires_at: datetime | None
+def init(state: State) -> None:
+    """Called once at start; `state` is `app.state`."""
+    global _state
+    _state = state
+    state.pin_lock = asyncio.Lock()  # one PIN check at a time
+    state.face_lock = asyncio.Lock()  # one face request at a time
+    state.enrolments = {}  # by session id, in memory only
 
 
 async def authenticate(token: str | None) -> Session | None:
     """Never extends the session."""
-    return Session("local", None)
+    if _state is None or not token:
+        return None
+    return await sessions.find(_state.db, _state.clock, token)
 
 
 async def touch(session: Session) -> None:
     """Restarts the idle time."""
-
-
-def init(state: State) -> None:
-    """Called once at start."""
+    if _state is not None:
+        await sessions.touch(_state.db, _state.clock, session.id, _state.settings.config.session.idle_minutes)
 
 
 async def verify_speaker(audio: Audio) -> bool:
-    return False
+    """False with no voice profile of this model. Raises when the check cannot be made: treat that as failed."""
+    if _state is None:
+        return False
+    if not await _state.db.fetch_one("SELECT 1 FROM profiles WHERE kind = 'voice'"):
+        return False
+    model: SpeakerModel | None = _state.models.speaker if _state.models else None
+    if model is None:
+        raise ModelUnavailable("there is no speaker model")
+    stored = await profiles.load(_state.db, "voice", model.model_id)
+    if not stored:
+        return False
+    found = await run("speaker", model.embed, audio)
+    cutoff: float = _state.settings.config.voice_check.cutoff
+    return profiles.voice_score(found, stored) >= cutoff
 
 
 def load_models(settings: Settings) -> tuple[SpeakerModel, FaceModel]:
-    return None, None  # type: ignore[return-value]  # no models until wave 2
-
-
-@router.get("/auth/status")
-async def status(request: Request) -> dict[str, Any]:
-    settings: Settings = request.app.state.settings
-    test_services = settings.secret("JARVIS_GOOGLE_BASE_URL") is not None
-    return {
-        "unlocked": True,
-        "methods": ["face", "pin"],
-        "test_services": test_services,
-        "clip_seconds": settings.config.limits.clip_seconds,
-    }
+    """Never raises: a model that cannot be loaded now says so again when it is used."""
+    log = SafeLogger()
+    speaker, face = Resemblyzer(), SFace(Path(settings.config.models_dir))
+    for name, load in (("speaker_model", speaker.load), ("face_model", face.load)):
+        try:
+            load()
+        except ModelUnavailable:
+            log.warning(f"{name}_unavailable")
+        except Exception as exc:
+            log.exception(f"{name}_failed_to_load", exc)
+    return speaker, face

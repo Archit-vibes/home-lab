@@ -84,7 +84,7 @@ def test_the_cookie_is_the_token_and_only_writes_that_succeed_touch(
 def test_auth_status(tmp_path: Path) -> None:
     with running(tmp_path) as client:
         body = client.get("/api/auth/status").json()
-    assert body == {"unlocked": True, "methods": ["face", "pin"], "test_services": False, "clip_seconds": 30}
+    assert body == {"unlocked": True, "methods": ["pin"], "test_services": False, "clip_seconds": 30}
 
 
 def test_auth_status_shows_a_test_service(tmp_path: Path) -> None:
@@ -171,7 +171,12 @@ def test_the_active_personality_survives_a_restart(tmp_path: Path) -> None:
 
 
 async def send_through_checks(
-    tmp_path: Path, scope: dict[str, Any], incoming: list[dict[str, Any]], app: ASGIApp | None = None
+    tmp_path: Path,
+    scope: dict[str, Any],
+    incoming: list[dict[str, Any]],
+    app: ASGIApp | None = None,
+    *,
+    signed_in: bool = True,
 ) -> tuple[list[dict[str, Any]], int]:
     """Call the middleware as a server does. Returns what it sent and how many messages it read."""
     sent: list[dict[str, Any]] = []
@@ -191,7 +196,18 @@ async def send_through_checks(
     state = SimpleNamespace(state=SimpleNamespace(ready=True))
     base = {"client": ("127.0.0.1", 1), "headers": [(b"host", b"127.0.0.1")], "app": state, "query_string": b""}
     checks = Checks(app or unreachable, settings_for(tmp_path), SafeLogger())
-    await checks(base | scope, receive, send)
+    with pytest.MonkeyPatch.context() as patch:
+        if signed_in:
+
+            async def somebody(token: str | None) -> auth.Session:
+                return auth.Session("s", None)
+
+            async def touch(session: auth.Session) -> None:
+                return None
+
+            patch.setattr(auth, "authenticate", somebody)
+            patch.setattr(auth, "touch", touch)
+        await checks(base | scope, receive, send)
     return sent, read
 
 
@@ -251,7 +267,7 @@ async def test_a_refused_websocket_is_accepted_then_closed_and_not_read(
 
     monkeypatch.setattr(auth, "authenticate", nobody)
     scope = {"type": "websocket", "path": "/api/ws", "headers": [(b"host", b"127.0.0.1"), (b"origin", origin.encode())]}
-    sent, read = await send_through_checks(tmp_path, scope, [{"type": "websocket.connect"}])
+    sent, read = await send_through_checks(tmp_path, scope, [{"type": "websocket.connect"}], signed_in=False)
     assert sent == [{"type": "websocket.accept"}, {"type": "websocket.close", "code": code}]
     assert read == 1  # only the connect event
 

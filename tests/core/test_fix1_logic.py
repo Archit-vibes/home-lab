@@ -10,13 +10,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from core import auth
 from core.app import create_app
 from core.matcher.daytime import DayTimeError, parse_day, parse_time
 from core.skills.api import Confirmation
 from core.skills.events import run_event
 from core.skills.manifest import Event
-from tests.fakes.app import FakeClock, history, local_client, query, say, settings_for
+from tests.fakes.app import FakeClock, history, local_client, query, say, session_of, settings_for
 from tests.fakes.demo_skill import calls, with_demo
 
 
@@ -125,7 +124,7 @@ def test_history_takes_half_a_character_from_any_input_path(client: TestClient) 
     pipeline = client.app.state.pipeline  # type: ignore[attr-defined]
 
     async def run() -> str:
-        result = await pipeline.run_text("zzz \ud800", source="typed", session=auth.Session("local", None))
+        result = await pipeline.run_text("zzz \ud800", source="typed", session=session_of(client))
         return str(result.status)
 
     assert client.portal is not None
@@ -167,7 +166,7 @@ def test_a_spoken_yes_after_the_time_has_passed_runs_nothing(client: TestClient,
         result = await pipeline.run_text(
             "yes",
             source="voice",
-            session=auth.Session("local", None),
+            session=session_of(client),
             speech_seconds=3,
             recorded_at=clock.utcnow(),
         )
