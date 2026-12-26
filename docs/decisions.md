@@ -69,6 +69,7 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | D-048 | 0 | Backups hold face and voice numbers and the PIN hash (BS-10) | Plain copy / encrypt the copy that leaves the machine | Sessions left out, owner-only file access, and encryption before a backup leaves the ProBook. Archit must keep the key somewhere safe, or that copy cannot be opened | Personal data on another device | quality orchestrator | top orchestrator | Medium |
 | D-049 | 0 | A "lock now" action nobody asked for (AC-13) | Remove / keep | Keep | Small, and useful because a reload no longer asks for the face (D-039) | quality orchestrator | top orchestrator | Easy |
 | D-050 | 0 | The remaining contract and skeleton findings | Fix now / later | Accept the smallest fix listed for each in `bugs.md`; those for wave 1 are built now | Cheap before the code exists | quality orchestrator | top orchestrator | Easy |
+| D-051 | 0 | Face model, replacing D-035 | InsightFace / OpenCV YuNet and SFace | YuNet and SFace. Keep them only if they pass the tests with real people; otherwise bring the choice back up | About 39 MB of model files instead of 326 MB, and open licences. Accuracy may be somewhat lower and is not measured yet | build orchestrator | top orchestrator; Archit left the choice to it, asking for what works better and uses fewer resources | Medium: enrol the face again |
 
 ## Still open
 
@@ -76,7 +77,6 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | --- | --- | --- |
 | G-20 Pass level for real voice, face and name tests. Working value: 9 of 10 for Archit, 0 of 10 for others | Archit's confirmation | Before the tests with real people |
 | G-25 Google sign-in. Checked: 7 days in testing mode, no such limit in Google's new Personal mode | Archit's choice. Recommended: a new project in Personal mode, which cannot be converted later | Before real Google access |
-| D-035 Face model. Checked: InsightFace's models are for non-commercial research only | Archit's choice, because the design doc names InsightFace. Recommended: OpenCV YuNet and SFace, both openly licensed | Before the wave 2 unlock work |
 | R-125 Newer WiZ firmware may refuse commands from Home Assistant | Archit should know before buying | Before buying |
 
 ## Model licences

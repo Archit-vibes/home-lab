@@ -5,7 +5,8 @@ Read this first after a restart.
 - **Wave:** 1, core, skill loader, matcher, notes and basic page
 - **Now:** build orchestrator is building wave 1 and fixing the wave 0 findings. The skeleton (health check, empty page, Docker image) exists; no feature works yet.
 - **Open bugs:** see `bugs.md`. Wave 0 review: 58 found, 0 critical, 5 high (1 fixed in the contract). Wave 0 is not tagged until the high ones are fixed and retested.
-- **Waiting for Archit:** face model choice (D-035), needed before the wave 2 unlock work. Later: Google project mode (G-25), pass levels (G-20). The repo is public by their choice (D-001).
+- **Waiting for Archit:** nothing blocking. Later: Google project mode (G-25), pass levels (G-20). Tell them about the WiZ firmware risk (R-125) again before they buy. The repo is public by their choice (D-001).
+- **For the next quality pass:** reword R-193 and R-206 for YuNet and SFace (D-051), and fix AC-12, AC-14 and AC-15.
 - **Next step:** quality pass on wave 1, fix loop, then wave 2
 
 ## Machine notes
