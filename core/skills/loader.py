@@ -7,7 +7,7 @@ import inspect
 import re
 import sqlite3
 import sys
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -20,8 +20,10 @@ from core.context import SafeLogger
 from core.db.migrate import migrate
 from core.matcher import phrases
 from core.skills.manifest import Manifest
+from core.text import normalize
 
 PACKAGE = "jarvis_skills"
+RESERVED_NAME = "core"  # core's own migrations are recorded under it
 _ACTION_NAME = re.compile(r"[a-z][a-z0-9_]*")
 Handler = Callable[..., Coroutine[Any, Any, Any]]
 
@@ -35,6 +37,7 @@ class Skill:
     manifest: Manifest
     functions: dict[str, Handler] = field(default_factory=dict)
     router: APIRouter | None = None
+    check_config: Callable[..., Any] | None = None  # why this skill's settings are refused, or None
 
     @property
     def name(self) -> str:
@@ -58,7 +61,15 @@ def _function(module: ModuleType, name: str) -> Handler:
     return function
 
 
+def _has_hooks(router: APIRouter) -> bool:
+    """True for startup or shutdown code. It would run with the app's own start and could stop it."""
+    plain = type(APIRouter().lifespan_context)
+    return bool(router.on_startup or router.on_shutdown) or not isinstance(router.lifespan_context, plain)
+
+
 def _load(folder: Path, phrase_chars: int) -> Skill:
+    if folder.name == RESERVED_NAME:
+        raise BrokenSkill("the name is reserved")
     manifest = Manifest.model_validate(yaml.safe_load((folder / "skill.yaml").read_text(encoding="utf-8")))
     if manifest.name != folder.name:
         raise BrokenSkill("the name is not the folder name")
@@ -76,29 +87,39 @@ def _load(folder: Path, phrase_chars: int) -> Skill:
     for name in [*optional, "fixed_lines"]:
         if hasattr(handler, name):
             skill.functions[name] = _function(handler, name)
+    if hasattr(handler, "check_config"):
+        check = handler.check_config
+        if not inspect.isfunction(check) or inspect.iscoroutinefunction(check):
+            raise BrokenSkill("check_config is not a plain function")
+        skill.check_config = check
     if (folder / "routes.py").is_file():
         router = getattr(importlib.import_module(f"{PACKAGE}.{manifest.name}.routes"), "router", None)
         if router is not None and not isinstance(router, APIRouter):
             raise BrokenSkill("routes.router is not an APIRouter")
+        if router is not None and _has_hooks(router):
+            raise BrokenSkill("routes.router has a startup or shutdown hook, a lifespan or an included router")
         skill.router = router
     return skill
 
 
-def _phrase_keys(skill: Skill) -> list[str]:
-    return [phrases.parse(p).key for action in skill.manifest.actions.values() for p in action.phrases]
+def _parsed(skill: Skill) -> list[phrases.Phrase]:
+    return [phrases.parse(p) for action in skill.manifest.actions.values() for p in action.phrases]
 
 
 def load_skills(
-    skills_dir: Path, database: sqlite3.Connection, log: SafeLogger, phrase_chars: int
+    skills_dir: Path, database: sqlite3.Connection, log: SafeLogger, phrase_chars: int, names: Set[str]
 ) -> tuple[list[Skill], bool]:
     """Import and migrate every skill folder. A later skill with a taken phrase is skipped.
+
+    A phrase is taken when its fixed words and the places of its placeholders are, whatever they are called.
+    A skill with a phrase that starts with one of `names` (normalised personality names) is skipped too.
 
     Skills that already have commands come first, so a new folder cannot take an installed skill's phrase.
     Also says whether every migration went through: a skill skipped for that makes health fail (R-197).
     """
     _reset_package(skills_dir)
     loaded: list[Skill] = []
-    taken: set[str] = set()
+    taken: set[tuple[tuple[str, ...], ...]] = set()
     migrated = True
     known = {name for (name,) in database.execute("SELECT DISTINCT skill FROM commands")}
     folders = sorted(
@@ -108,9 +129,12 @@ def load_skills(
     for folder in folders:
         try:
             skill = _load(folder, phrase_chars)
-            keys = _phrase_keys(skill)
-            if len(set(keys)) != len(keys) or taken.intersection(keys):
+            parsed = _parsed(skill)
+            shapes = [phrase.fixed for phrase in parsed]
+            if len(set(shapes)) != len(shapes) or taken.intersection(shapes):
                 raise BrokenSkill("a built-in phrase is used twice")
+            if any(normalize(word) in names for phrase in parsed for word in phrase.fixed[0][:1]):
+                raise BrokenSkill("a phrase starts with a personality's name")
             try:
                 migrate(database, skill.name, folder / "migrations")
             except Exception:
@@ -119,6 +143,6 @@ def load_skills(
         except (Exception, SystemExit) as exc:  # whatever a skill does at import must not stop the app
             log.exception("skill_skipped", exc, folder=folder.name)
             continue
-        taken.update(keys)
+        taken.update(shapes)
         loaded.append(skill)
     return loaded, migrated

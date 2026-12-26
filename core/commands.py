@@ -14,18 +14,21 @@ _INSERT = "INSERT INTO commands (phrase, phrase_key, skill, action, seed_key) VA
 
 async def seed(db: Database, skills: Sequence[Skill], log: SafeLogger) -> None:
     async with db.transaction() as transaction:
+        rows = await transaction.fetch_all("SELECT phrase_key FROM commands WHERE deleted = 0")
+        taken = {parse(row["phrase_key"]).fixed for row in rows}
         for skill in skills:
             for name, action in skill.manifest.actions.items():
                 for phrase in action.phrases:
-                    key = parse(phrase).key
+                    parsed = parse(phrase)
+                    key = parsed.key
                     seed_key = f"{skill.name}.{name}:{key}"
                     if await transaction.fetch_one("SELECT 1 FROM commands WHERE seed_key = ?", (seed_key,)):
                         continue
-                    taken = "SELECT 1 FROM commands WHERE phrase_key = ? AND deleted = 0"
-                    if await transaction.fetch_one(taken, (key,)):
+                    if parsed.fixed in taken:  # the same words, whatever the placeholders are called
                         log.warning("built_in_phrase_taken", skill=skill.name, action=name)
                         continue
                     await transaction.execute(_INSERT, (phrase, key, skill.name, name, seed_key))
+                    taken.add(parsed.fixed)
 
 
 async def first_words(db: Database) -> set[str]:

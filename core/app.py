@@ -25,7 +25,8 @@ from core.logs import configure_logging
 from core.matcher import Matcher
 from core.middleware import Checks, check_stub_origins
 from core.models import Models
-from core.personalities import Personalities
+from core.personalities import KNOWN, Personalities, known_ids
+from core.personalities.loader import held_names
 from core.pipeline import Pipeline
 from core.skills import Skills, events
 from core.skills.api import SkillError
@@ -56,7 +57,10 @@ def _prepare(settings: Settings, log: SafeLogger) -> tuple[list[Skill], bool] | 
         return None
     with closing(connection):
         migrate(connection, "core", CORE_MIGRATIONS)
-        return load_skills(settings.skills_dir, connection, log, settings.config.limits.phrase_chars)
+        row = connection.execute("SELECT value FROM settings WHERE key = ?", (KNOWN,)).fetchone()
+        default = settings.config.personalities.default
+        names = held_names(settings.personalities_dir, known_ids(row[0] if row else None), default)
+        return load_skills(settings.skills_dir, connection, log, settings.config.limits.phrase_chars, names)
 
 
 class _Static(StaticFiles):
