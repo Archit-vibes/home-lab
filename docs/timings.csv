@@ -2,3 +2,6 @@ wave,task,agent,start,end,minutes
 0,chain-test-worker,build-agent,2026-12-26T20:00:05+05:30,2026-12-26T20:00:10+05:30,0.1
 0,chain-test,build-orchestrator,2026-12-26T19:59:58+05:30,2026-12-26T20:00:23+05:30,0.4
 0,chain-test,top-orchestrator,2026-12-26T19:57:58+05:30,2026-12-26T20:00:37+05:30,2.6
+0,requirements,accuracy,2026-12-26T20:01:04+05:30,2026-12-26T20:04:13+05:30,3.1
+0,requirements-fix,accuracy,2026-12-26T20:06:07+05:30,2026-12-26T20:07:43+05:30,1.6
+0,requirements,quality-orchestrator,2026-12-26T20:00:55+05:30,2026-12-26T20:08:29+05:30,7.6
