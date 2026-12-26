@@ -3,3 +3,58 @@ body {
   padding: 1rem;
   font-family: system-ui, sans-serif;
 }
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+nav,
+.command form,
+.command [role="group"] {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+input,
+button,
+nav a {
+  min-height: 2.75rem;
+  font: inherit;
+}
+
+nav a {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.5rem;
+}
+
+nav a[aria-current="page"] {
+  font-weight: bold;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+}
+
+button {
+  min-width: 4rem;
+}
+
+/* Replies and notes keep their line breaks and never widen the page. */
+li p {
+  margin: 0.25rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+ol,
+ul {
+  padding-left: 1.25rem;
+}
+
+.said {
+  font-weight: bold;
+}

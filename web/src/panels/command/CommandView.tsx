@@ -1,0 +1,62 @@
+import type { ConnectionState } from "../../api/socket";
+import type { Answer } from "../../api/types";
+import type { ConversationState } from "./conversation";
+
+const CONNECTION: Record<ConnectionState, string | null> = {
+  open: null,
+  connecting: "Connecting...",
+  lost: "Can't reach Jarvis. Reconnecting...",
+  locked: "Locked.",
+};
+
+export interface CommandViewProps {
+  state: ConversationState;
+  onDraft: (draft: string) => void;
+  onSubmit: () => void;
+  onAnswer: (answer: Answer) => void;
+}
+
+export function CommandView({ state, onDraft, onSubmit, onAnswer }: CommandViewProps) {
+  const offline = state.connection !== "open";
+  return (
+    <div className="command">
+      <p role="status">{state.notice ?? CONNECTION[state.connection]}</p>
+      <ol aria-label="Replies" aria-live="polite">
+        {state.entries.map((entry) => (
+          <li key={entry.id}>
+            {entry.command && <p className="said">{entry.command}</p>}
+            <p>{entry.reply ?? "..."}</p>
+          </li>
+        ))}
+      </ol>
+      {state.confirm && (
+        <div role="group" aria-label="Confirm">
+          <button type="button" disabled={offline} onClick={() => { onAnswer("yes"); }}>
+            Yes
+          </button>
+          <button type="button" disabled={offline} onClick={() => { onAnswer("no"); }}>
+            No
+          </button>
+        </div>
+      )}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <input
+          type="text"
+          aria-label="Command"
+          autoComplete="off"
+          enterKeyHint="send"
+          value={state.draft}
+          onChange={(event) => { onDraft(event.target.value); }}
+        />
+        <button type="submit" disabled={offline}>
+          Send
+        </button>
+      </form>
+    </div>
+  );
+}
