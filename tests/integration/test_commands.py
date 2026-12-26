@@ -16,10 +16,9 @@ from tests.integration.harness import Server, wait_until
 Ask = Callable[[str], dict[str, Any]]
 
 
-@pytest.fixture(params=["http", "websocket"])
-def ask(request: pytest.FixtureRequest, server: Server) -> Ask:
+def asking(server: Server, path: str) -> Ask:
     """Types a command and gives the CommandResult, the same on both paths."""
-    if request.param == "http":
+    if path == "http":
         return server.say
     page = server.socket()
 
@@ -30,7 +29,12 @@ def ask(request: pytest.FixtureRequest, server: Server) -> Ask:
     return over_socket
 
 
-def test_a_note_is_stored_and_read_back_exactly(server: Server, ask: Ask) -> None:
+@pytest.fixture(params=["http", "websocket"])
+def ask(request: pytest.FixtureRequest, shared: Server) -> Ask:
+    return asking(shared, request.param)
+
+
+def test_a_note_is_stored_and_read_back_exactly(shared: Server, ask: Ask) -> None:
     text = "'); DROP TABLE notes;--  <img src=x> caf\u00e9 \U0001f600 \u0928\u092e\u0938\u094d\u0924\u0947"
     assert ask(f"note {text}") == {
         "status": "ok",
@@ -42,16 +46,16 @@ def test_a_note_is_stored_and_read_back_exactly(server: Server, ask: Ask) -> Non
         "confirm": None,
     }
     assert ask("read my last note")["reply"] == f"Your last note: {text}"
-    assert server.notes() == [text]
-    assert server.http.get("/api/skills/notes/items").json()["items"][0]["text"] == text
+    assert shared.notes() == [text]
+    assert shared.http.get("/api/skills/notes/items").json()["items"][0]["text"] == text
 
 
-def test_every_kind_of_answer_is_kept_in_history(server: Server, ask: Ask) -> None:
+def test_every_kind_of_answer_is_kept_in_history(shared: Server, ask: Ask) -> None:
     ask("what time is it")
     ask("reed my notes")
     ask("sing a song")
     ask("crash it")
-    assert [(heard, action, status) for heard, action, _, status, _ in server.history()] == [
+    assert [(heard, action, status) for heard, action, _, status, _ in shared.history()] == [
         ("what time is it", "clock.time", "ok"),
         ("reed my notes", "notes.read_recent", "ok"),
         ("sing a song", None, "unknown"),
@@ -193,7 +197,9 @@ def test_scheduled_events_run_beside_commands(stopped: Server) -> None:
 # Personalities
 
 
-def test_a_name_switches_and_the_choice_survives_a_crash(server: Server, ask: Ask) -> None:
+@pytest.mark.parametrize("path", ["http", "websocket"])
+def test_a_name_switches_and_the_choice_survives_a_crash(server: Server, path: str) -> None:
+    ask = asking(server, path)
     assert ask("who answers")["reply"] == "Jarvis answers."
     greeting = ask("Yuki")
     assert (greeting["status"], greeting["personality"]) == ("ok", "yuki")
@@ -204,26 +210,26 @@ def test_a_name_switches_and_the_choice_survives_a_crash(server: Server, ask: As
     assert server.say("who answers")["reply"] == "Yuki answers."
 
 
-def test_choosing_on_the_page_and_by_name_agree(server: Server) -> None:
-    page = server.socket()
-    chosen = server.http.put("/api/personalities/active", json={"id": "yuki"})
+def test_choosing_on_the_page_and_by_name_agree(shared: Server) -> None:
+    page = shared.socket()
+    chosen = shared.http.put("/api/personalities/active", json={"id": "yuki"})
     assert (chosen.status_code, chosen.json()) == (200, {"active": "yuki"})
     assert page.ask("c1", "who answers")["reply"] == "Yuki answers."
     page.ask("c2", "Jarvis")
-    assert server.http.get("/api/personalities").json()["active"] == "jarvis"
-    missing = server.http.put("/api/personalities/active", json={"id": "nobody"})
+    assert shared.http.get("/api/personalities").json()["active"] == "jarvis"
+    missing = shared.http.put("/api/personalities/active", json={"id": "nobody"})
     assert (missing.status_code, missing.json()["error"]["code"]) == (404, "not_found")
-    assert server.http.get("/api/personalities").json()["active"] == "jarvis"
+    assert shared.http.get("/api/personalities").json()["active"] == "jarvis"
 
 
-def test_a_slow_command_is_answered_by_the_one_it_was_given_to(server: Server) -> None:
-    first, second = server.socket(), server.socket()
+def test_a_slow_command_is_answered_by_the_one_it_was_given_to(shared: Server) -> None:
+    first, second = shared.socket(), shared.socket()
     first.say("slow", "Yuki, slow job")
-    server.reached("job")
+    shared.reached("job")
     assert second.ask("c1", "Jarvis")["personality"] == "jarvis"
-    server.open("job")
+    shared.open("job")
     assert first.receive()["personality"] == "yuki"
-    assert server.say("who answers")["reply"] == "Jarvis answers."
+    assert shared.say("who answers")["reply"] == "Jarvis answers."
 
 
 def test_personality_folders_can_be_added_renamed_and_removed(stopped: Server) -> None:

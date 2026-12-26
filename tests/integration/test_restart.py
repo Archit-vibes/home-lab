@@ -159,13 +159,13 @@ def test_a_transaction_given_up_early_does_not_lose_later_notes(server: Server) 
     assert server.notes() == ["after"]
 
 
-def test_another_program_holding_the_database_briefly_is_waited_for(server: Server) -> None:
-    page = server.socket()
+def test_another_program_holding_the_database_briefly_is_waited_for(shared: Server) -> None:
+    page = shared.socket()
     page.alive()
-    with closing(sqlite3.connect(server.data_dir / "jarvis.db", isolation_level=None)) as other:
+    with closing(sqlite3.connect(shared.data_dir / "jarvis.db", isolation_level=None)) as other:
         other.execute("BEGIN IMMEDIATE")
         page.say("c1", "note patient")
         assert page.alive()  # the server itself is not held up
         other.execute("COMMIT")
     assert page.receive()["reply"] == "Noted."
-    wait_until(lambda: server.notes() == ["patient"], "the note was stored")
+    wait_until(lambda: shared.notes() == ["patient"], "the note was stored")

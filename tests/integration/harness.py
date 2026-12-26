@@ -275,6 +275,34 @@ class Server:
         """(heard_text, action, result, status, source), oldest first."""
         return self.rows("SELECT heard_text, action, result, status, source FROM history ORDER BY id")
 
+    # Sharing one process between tests
+
+    def tables(self) -> dict[str, list[tuple[Any, ...]]]:
+        """Every table and its rows."""
+        names = self.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        return {name: self.rows(f'SELECT * FROM "{name}"') for (name,) in names}
+
+    def put_back(self, tables: dict[str, list[tuple[Any, ...]]]) -> None:
+        """Back to how it was at the start, for the next test. Fails when this test did not leave the server well.
+
+        No command may be running still: tests that lose a connection without waiting for its commands need a server
+        of their own.
+        """
+        reached, opened = ({gate.stem for gate in self.gates.glob(f"*.{kind}")} for kind in ("reached", "open"))
+        assert reached <= opened, f"handlers left waiting at a gate: {reached - opened}"
+        self._sockets.close()
+        assert self.http.get("/api/health").status_code == 200
+        assert self.say("what time is it")["status"] == "ok"  # also cancels an open question
+        with closing(sqlite3.connect(self.data_dir / "jarvis.db", timeout=WAIT)) as database, database:
+            database.execute("BEGIN IMMEDIATE")
+            for name, rows in tables.items():
+                database.execute(f'DELETE FROM "{name}"')
+                if rows:
+                    database.executemany(f'INSERT INTO "{name}" VALUES ({", ".join("?" * len(rows[0]))})', rows)
+        assert self.tables() == tables
+        for gate in self.gates.iterdir():
+            gate.unlink()
+
     def assert_intact(self) -> None:
         assert self.rows("PRAGMA integrity_check") == [("ok",)]
         assert self.rows("PRAGMA foreign_key_check") == []
