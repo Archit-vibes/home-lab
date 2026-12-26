@@ -6,13 +6,14 @@ from collections.abc import Iterable, Sequence
 from sqlite3 import Row
 
 from core.context import SafeLogger
-from core.db import Database
-from core.matcher.phrases import parse
+from core.db import Database, Transaction
+from core.matcher.phrases import Phrase, parse
 from core.skills.loader import Skill
 
 _INSERT = "INSERT INTO commands (phrase, phrase_key, skill, action, enabled, seed_key) VALUES (?, ?, ?, ?, ?, ?)"
 _REPOINT = "UPDATE commands SET phrase = ?, action = ?, seed_key = ? WHERE id = ?"
 _LIVE = "SELECT id, phrase, phrase_key, skill, action, enabled, seed_key FROM commands WHERE deleted = 0 ORDER BY id"
+_DELETED = "SELECT seed_key FROM commands WHERE deleted = 1 AND skill = ?"
 LIVE_PHRASES = "SELECT phrase FROM commands WHERE deleted = 0"
 
 
@@ -31,12 +32,22 @@ def _fits(row: Row, skill: Skill) -> bool:
     return action is not None and sorted(parse(row["phrase_key"]).slots) == sorted(action.params)
 
 
+async def _deleted(transaction: Transaction, skill: str, parsed: Phrase) -> bool:
+    """True when the user deleted a built-in of this skill that shipped with these words (BL-46).
+
+    The words are those in `seed_key`, as shipped, whatever the user changed the row to before deleting it.
+    """
+    rows = await transaction.fetch_all(_DELETED, (skill,))
+    return any(parse(row["seed_key"].partition(":")[2]).fixed == parsed.fixed for row in rows)
+
+
 async def seed(db: Database, skills: Sequence[Skill], log: SafeLogger) -> None:
     """Insert the built-in phrases that are new.
 
     A row that no longer fits its action takes no words from the same skill's replacement, which is off when that
     row was (BL-43). Where both have the very same key, an untouched built-in row is pointed at the new action; a
-    row holding the user's own words is left alone and the built-in is skipped.
+    row holding the user's own words is left alone and the built-in is skipped. Words the user deleted stay
+    deleted when the skill renames their action or a placeholder.
     """
     async with db.transaction() as transaction:
         for skill in skills:
@@ -50,6 +61,8 @@ async def seed(db: Database, skills: Sequence[Skill], log: SafeLogger) -> None:
                     # Read afresh: the rows change as phrases are added.
                     rows = await transaction.fetch_all(_LIVE)
                     same = [row for row in rows if parse(row["phrase_key"]).fixed == parsed.fixed]
+                    if not same and await _deleted(transaction, skill.name, parsed):
+                        continue
                     stale = [row for row in same if row["skill"] == skill.name and not _fits(row, skill)]
                     in_the_way = next((row for row in stale if row["phrase_key"] == key), None)
                     if len(stale) < len(same) or (in_the_way and not _untouched(in_the_way)):
