@@ -106,10 +106,22 @@ class FaceConfig(_Section):
     min_photos: PositiveInt = 5
     max_photos: PositiveInt = 10
 
+    @model_validator(mode="after")
+    def _minimum_within_maximum(self) -> FaceConfig:
+        if self.min_photos > self.max_photos:
+            raise ValueError("face.min_photos is above face.max_photos")
+        return self
+
 
 class VoiceEnrolConfig(_Section):
     min_clips: PositiveInt = 10
     max_clips: PositiveInt = 20
+
+    @model_validator(mode="after")
+    def _minimum_within_maximum(self) -> VoiceEnrolConfig:
+        if self.min_clips > self.max_clips:
+            raise ValueError("voice_enrol.min_clips is above voice_enrol.max_clips")
+        return self
 
 
 class BackupConfig(_Section):

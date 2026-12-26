@@ -3,8 +3,8 @@
 Read this first after a restart.
 
 - **Wave:** 2, dashboard, voice, unlock, calendar and mail, smart devices
-- **Now:** waves 0 and 1 are done and tagged. The build orchestrator is building wave 2; the quality orchestrator is retesting the wave 1 round 2 fixes.
-- **Open bugs:** 11 fixed and waiting for a retest (1 medium, 10 low); BS-27 accepted until the wave 2 unlock. No critical or high.
+- **Now:** the build orchestrator is building wave 2 with five agents; see `reports/wave-2/progress.md`. No quality agent is running. The wave 2 test plan is in `reports/wave-2/test-plan.md`.
+- **Open bugs:** TF-08 and BL-46 medium; TF-09, BS-36, BS-37 low, all sent to the wave 2 build. BS-27 is closed or not with the unlock retest. No critical or high.
 - **Waiting for Archit:** nothing blocking. Later: Google project mode (G-25), pass levels (G-20). Tell them about the WiZ firmware risk (R-125) again before they buy. The repo is public by their choice (D-001).
 - **Next step:** wave 2 quality pass and fix loop. Unlock must replace the open stub before anything is reachable from another device.
 

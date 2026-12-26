@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -12,10 +13,12 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Error, Locator, Page, expect
 
+from core.auth import pin
+from core.auth.sessions import COOKIE
 from core.config import ROOT
-from tests.fakes.app import add_skill, shipped_skills
+from tests.fakes.app import PIN, add_skill, shipped_skills
 
 START_SECONDS = 60
 STOP_SECONDS = 20
@@ -100,6 +103,7 @@ class Site:
         self.log = folder / "server.log"
         self.now: str | None = None
         self.port = 0
+        self.token: str | None = None  # of the one sign-in that all windows share, as tabs of one browser do
         self._web = web
         self._process: subprocess.Popen[str] | None = None
         self._skills = shipped_skills(folder)
@@ -112,6 +116,9 @@ class Site:
 
     def start(self) -> None:
         """Start, or start again on the same port."""
+        if not (self.data / "jarvis.db").exists():  # once: setting it again would end the sessions
+            with suppress(OSError, sqlite3.Error):  # a test may have made the folder unusable
+                pin.store(self.data, PIN, 6)
         options = {
             "port": self.port,
             "data": str(self.data),
@@ -180,8 +187,26 @@ class Person:
         self.question = page.get_by_role("group", name="Confirm")
         self.notes = page.get_by_role("region", name="Notes").get_by_role("listitem")
 
-    def open(self, path: str = "") -> None:
+    def open(self, path: str = "", *, signed_in: bool = True) -> None:
+        """Signed in with the PIN first, unless `signed_in` is False."""
+        if signed_in:
+            self.sign_in()
         self.page.goto(self.site.url + path)
+
+    def sign_in(self) -> None:
+        """`POST /api/auth/pin` from the first window; a later one gets the same cookie."""
+        url = self.site.url
+        context = self.page.context
+        if self.site.token:
+            context.add_cookies([{"name": COOKIE, "value": self.site.token, "url": url}])
+        try:
+            if self.page.request.get(url + "api/auth/status").json().get("unlocked"):
+                return
+            origin = {"Origin": url.rstrip("/")}
+            if self.page.request.post(url + "api/auth/pin", data={"pin": PIN}, headers=origin).ok:
+                self.site.token = next(c["value"] for c in context.cookies() if c.get("name") == COOKIE)
+        except Error:
+            pass  # the site is not running: the test is about that
 
     def press(self, target: Locator) -> None:
         if self.phone:

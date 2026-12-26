@@ -10,13 +10,19 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi.testclient import TestClient
 
 from core.app import create_app
-from core.config import ROOT, Config, Settings, load_settings
+from core.auth import Session, pin
+from core.auth.sessions import COOKIE, session_id
+from core.config import ROOT, Config, SessionConfig, Settings, load_settings
 from core.context import Clock
 
 ORIGIN = "http://127.0.0.1:8000"
+PIN = "246810"
+# Longer than any test's clock is moved on, unless the test brings its own session settings.
+IDLE_MINUTES = 60 * 24 * 1000
 # A Friday, 10:00 in Asia/Kolkata.
 FRIDAY = datetime(2027, 1, 1, 4, 30, tzinfo=UTC)
 
@@ -36,16 +42,61 @@ class FakeClock(Clock):
 def settings_for(tmp_path: Path, config: Config | None = None, **changes: Any) -> Settings:
     settings = load_settings({"JARVIS_DATA_DIR": str(tmp_path / "data"), "JARVIS_VERSION": "test"})
     changes.setdefault("web_dir", tmp_path / "no-web")
-    if config:
-        changes["config"] = config
+    config = config or settings.config
+    if config.session == SessionConfig():
+        config = config.model_copy(update={"session": SessionConfig(idle_minutes=IDLE_MINUTES)})
+    changes["config"] = config
     return replace(settings, **changes)
 
 
-def local_client(app: Any, **kwargs: Any) -> TestClient:
-    """A browser on this machine, on the app's own page."""
+class _Browser(TestClient):
+    """Signed in as soon as the app has started, the way a person is: a PIN set as `set_pin` sets it, typed into
+    `POST /api/auth/pin`. The session row and the cookie are real."""
+
+    signed_in = True
+
+    def __enter__(self) -> _Browser:
+        super().__enter__()
+        if self.signed_in and self.app.state.ready:  # type: ignore[attr-defined]
+            try:
+                sign_in(self)
+            except BaseException:
+                super().__exit__(None, None, None)
+                raise
+        return self
+
+
+def sign_in(client: TestClient) -> None:
+    settings: Settings = client.app.state.settings  # type: ignore[attr-defined]
+    pin.store(settings.data_dir, PIN, settings.config.pin.min_digits)
+    response = client.post("/api/auth/pin", json={"pin": PIN}, headers={"Origin": ORIGIN, "Host": "127.0.0.1:8000"})
+    assert response.status_code == 200, response.text
+    token = response.cookies[COOKIE]
+    client.cookies.clear()
+    client.cookies.set(COOKIE, token)  # with no domain, so that the socket's test address gets it too
+
+
+def sign_in_to_server(data_dir: Path, url: str, origin: str | None = None) -> str:
+    """For a server in its own process: the `Cookie` header of a session made through `POST /api/auth/pin`."""
+    pin.store(data_dir, PIN, 6)
+    headers = {"Origin": origin or url, "Connection": "close"}
+    response = httpx.post(f"{url}/api/auth/pin", json={"pin": PIN}, headers=headers, timeout=30, trust_env=False)
+    assert response.status_code == 200, response.text
+    return f"{COOKIE}={response.cookies[COOKIE]}"
+
+
+def session_of(client: TestClient) -> Session:
+    """The session the client is signed in with, for a test that calls the pipeline itself."""
+    return Session(session_id(client.cookies[COOKIE]), None)
+
+
+def local_client(app: Any, *, signed_in: bool = True, **kwargs: Any) -> TestClient:
+    """A browser on this machine, on the app's own page. `signed_in=False`: one that has not unlocked."""
     kwargs.setdefault("client", ("127.0.0.1", 50000))
     kwargs.setdefault("headers", {"Origin": ORIGIN})
-    return TestClient(app, base_url=ORIGIN, **kwargs)
+    browser = _Browser(app, base_url=ORIGIN, **kwargs)
+    browser.signed_in = signed_in
+    return browser
 
 
 @contextmanager
