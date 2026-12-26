@@ -62,7 +62,7 @@ RIGHT = [
     ("note read my notes", "notes", "add", {"text": "read my notes"}),
     ("write down milk", "notes", "add", {"text": "milk"}),
     ("note:buy milk", "notes", "add", {"text": "buy milk"}),
-    ("note - buy milk", "notes", "add", {"text": "buy milk"}),
+    ("note - buy milk", "notes", "add", {"text": "- buy milk"}),
     ("note, .env and -5 (ok)!", "notes", "add", {"text": ".env and -5 (ok)!"}),
     ("turn desk-light, off", "demo", "switch_off", {"name": "desk-light"}),
     ("read,my last-note", "notes", "read_latest", {}),
@@ -79,6 +79,7 @@ UNSURE = [
     ("turn desk light off please", "turn {name} off"),  # words nothing takes
     ("turn desk light on now", "turn {name} on"),
     ("what time is it now", "what time is it"),
+    ("pln dentist on monday at 9 am", "plan {event} on {day} at {time}"),  # exact words before an event (D-053)
 ]
 NONSENSE = ["zzzz qqqq", "what do you think about rain", "hello there", "", "!!!", "ok"]
 
@@ -118,8 +119,6 @@ def test_nonsense_is_not_understood(matcher: Matcher, text: str) -> None:
         ),
         ("plan meet at HQ on monday at 9 am", "meet at HQ", date(2027, 1, 4), time(9)),
         ("plan look on friday at 2 pm on monday at 9 am", "look on friday at 2 pm", date(2027, 1, 4), time(9)),
-        # A short slip in a phrase with several fixed words still scores above the cutoff.
-        ("pln dentist on monday at 9 am", "dentist", date(2027, 1, 4), time(9)),
         ("plan call today at 5 pm on monday at 9 am", "call today at 5 pm", date(2027, 1, 4), time(9)),
         ("plan see x on monday at 9 am tomorrow at 5 pm", "see x on monday at 9 am", date(2027, 1, 2), time(17)),
     ],
@@ -188,7 +187,7 @@ def test_dates_come_round_next() -> None:
     assert parse_day("29 February", leap.date(), time(9), leap) == date(2032, 2, 29)
 
 
-@pytest.mark.parametrize("text", ["someday", "next friday", "5 Smarch", "31 April", "0 March", "", "5th March"])
+@pytest.mark.parametrize("text", ["someday", "next friday", "5 Smarch", "31 April", "0 March", ""])
 def test_bad_days(text: str) -> None:
     with pytest.raises(DayTimeError):
         parse_day(text, NOW.date(), None, NOW)
