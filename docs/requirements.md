@@ -1,6 +1,6 @@
 # Jarvis requirements
 
-Written in wave 0, before any code. Wave 0 and wave 1 rows are marked: product judged at `e677e60` (after fix round 1), repository records (R-154 to R-156, R-201, R-202) at `a37af1f`; no Docker run in this retest, and the bugs of fix round 2 are not retested. A Result cell of a later wave is empty until that wave is judged. "Own server" means the app started by the accuracy agent on a clone, with a temporary data folder; "test skill" is a fixture it added to that clone.
+Written in wave 0, before any code. Wave 0 and wave 1 rows are marked: product judged at `e677e60` (after fix round 1), repository records (R-154 to R-156, R-201, R-202) at `a37af1f`; no Docker run in this retest, and fix round 2 was retested at `wave-1` without re-judging these rows. A Result cell of a later wave is empty until that wave is judged. "Own server" means the app started by the accuracy agent on a clone, with a temporary data folder; "test skill" is a fixture it added to that clone.
 
 Sources: `BP n` is section n of `build-prompt.md`; `DD name` is a section of `design.md`; `C-nn` and `D-nnn` are entries in `decisions.md`; `G-nn` is an open item in the last section of this file. Where prompt and design disagree, the prompt wins. A `G-nn` in a row points to the last section: it is either decided (see the `D-nnn` there) or still open, and then the pass condition assumes the working value.
 

@@ -1,40 +1,39 @@
-# Quality orchestrator, wave 1: retest of fix round 1
+# Quality orchestrator, wave 1: retest of fix round 2 (tag `wave-1`)
 
-Result: every row retested is closed; 11 new rows (1 medium, 10 low) are being fixed in round 2. No critical or high bug
-is open. Every wave 0 and wave 1 requirement passes or is excused by a decision.
-Workers: [bug-logic](bug-logic.md), [bug-security](bug-security.md), [test-functional](test-functional.md),
-[test-integration](test-integration.md), [accuracy](accuracy.md). List: [bugs.md](../../bugs.md).
+Result: all 11 rows of round 2 are closed (BL-45 with TF-04). 5 new: TF-08 medium; TF-09, BL-46, BS-36, BS-37 low.
+No critical or high bug is open. List: [bugs.md](../../bugs.md). Wave 2 plan: [test-plan.md](../wave-2/test-plan.md).
+Workers: [bug-logic](bug-logic.md), [bug-security](bug-security.md), [test-functional](test-functional.md).
 
-## Bugs
-- Closed: the 23 rows marked "needs retest" (the build report says 24; bugs.md held 23). The three finders closed 21;
-  AC-16 (accuracy) and TI-04 (test-integration) were retested in this run.
-- New: TF-05 medium (scrolled-up replies: Yes and No show without their question); BL-41 to BL-44, BS-33 to BS-35, TF-04,
-  TF-06, TF-07 low. BL-45 is merged into TF-04: the page counts a refused input as newer, though the server never saw it.
-- BS-33 should be ranked again in wave 2, when other devices can reach the site.
-- Still open besides round 2: BS-27 (accepted until wave 2, D-056). "Contract fixed" rows wait for their waves.
-- Closures rest on the retesters' runs; I did not repeat them. The TF-04 merge is from reading `conversation.ts`.
+## New, all reproduced again by me
+| ID | Severity | Since | For the wave 2 build (D-062) |
+| --- | --- | --- | --- |
+| TF-08 (holds bug-logic's N2) | medium | round 2 | Yes under one entry answers the older question. Wave 2 calendar `add` is the first shipped question: fix before it is used |
+| TF-09 | low | round 2 | "Jarvis is busy." replaces a readable notes list |
+| BL-46 | low | older | A deleted built-in returns after a rename; the editor being built makes it reachable |
+| BS-36 | low | round 2 | A slow reader is cut; matters when audio is sent |
+| BS-37 | low | older | Ping flood, 1.1 of 3 GiB; re-rank with models loaded |
 
-## Round 1 test changes against the decisions
-`tests/core/test_daytime_gaps.py`, `test_matcher.py`, `tests/browser/conftest.py`: nothing dropped without a reason, nothing
-to restore. "12 noon", "5th March" (D-055), "note - buy milk" (D-054) and "pln dentist" (D-053) changed with their decisions,
-and `test_fix1_logic.py` covers the new behaviour. `conftest.py` only lets `check.py` hand over the page it just built.
+Fix for TF-08 (recommendation): show the question's text beside the returned Yes and No. Easy to undo.
+BS-33 stays low for now; rank it and BS-37 again once unlock and other devices exist.
 
-## Faster tests (test-integration, commit 42548a5)
-Full suite at `-n 8`, quiet laptop: 68.7 and 70.4 s before; 56.9, 60.3 and 61.8 s after. Loaded: 116 s after.
-1041 passed before and after. I read the diff's removed assertions (renamed to the shared server) and reran
-`tests/integration` on main: 109 passed. accuracy's probes overlapped about 2 minutes of the timing window; the three
-quiet runs agree, so they were not repeated. Next gain is test setup in `tests/core` (build team).
+## Runs (test services only)
+- bug-logic: 929 pytest (`tests/core`, `tests/integration`), 123 web, 41 browser, 0 failed. test-functional: 131 browser, 0 failed.
+- bug-security: real container and Edge; BS-35 with decoy trees in git and the image.
+- Mine: TF-08 and TF-09 in Edge (7 probes), BL-46 by script, BS-36 and BS-37 in a container (Docker, under the machine lock).
+  For BS-36 the 10 kB/s case with a 55 s pause was cut; 3 and 20 kB/s steady were still reading at 200 s, so bug-security's
+  3 kB/s cut is not confirmed by me.
+
+## Process
+- bug-security used Docker **without the lock** from about 03:31 to 04:20: its container started just before
+  `machine_lock.py` appeared. Whether it overlapped a build-team run is not known. It removed what it made.
+- The retest worktree, my containers, network and image are removed; Docker's build cache is left.
+- `tests/integration/` was not changed by this team; nothing of ours is pending there for the D-063 harness change.
 
 ## Requirements
-Wave 1: 23 pass. Wave 0: 5 pass; R-155 partial, excused (D-057). No pass condition waits on round 2. Related open rows:
-R-008 (BL-42 goes against its title), R-012 (TF-04), R-102 (TF-05, TF-04, TF-06, TF-07).
-
-## Runs
-`check.py --browser` at `e677e60` (accuracy): 1041 pytest, 107 web, 120 browser, 0 failed. Secrets check: passed.
+Not re-judged: wave 0 and 1 results stand as written. TF-08 touches the confirmation flow; wave 2 rows R-042 to R-046
+are judged with the calendar.
 
 ## Not tested
-Round 2 fixes; Docker and port 8000 in the last retest step (build team needs them; container evidence for requirements is
-from `179e4f0`); full suite on main with 42548a5; iPhone, Safari, ProBook, native Linux, Tailscale, LAN device; voice and
-face models; Google, Home Assistant, WiZ; cron events; disk full; power loss; README on a clean machine.
-Integration servers run without the Dockerfile's connection, frame size and proxy flags (also in `test_entry_point.py`), so
-those limits are covered only by bug-security's container retest and the build team's tests.
+ProBook, native Linux, Tailscale, a LAN device, iPhone and Safari, a real phone or slow Wi-Fi, speech and face models,
+outside services, wave 2 audio to a slow reader, the 60 s body limit (code unchanged, not rerun), README on a clean machine.
+The full suite was not run by this team at `wave-1` (build ran 1133 pytest, 123 web, 131 browser).
