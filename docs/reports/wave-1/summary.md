@@ -11,6 +11,14 @@
 - Open: BS-07 wording against R-108, and R-193 and R-206 still naming InsightFace.
 - Not tested: iPhone, ProBook, native Linux Docker, voice and face models, README on a clean machine.
 
+Fix round 1:
+
+- 24 rows fixed and marked "needs retest"; only BS-27 stays open (D-056). Contracts updated.
+- Merged `main`: FINAL_SHORT
+- TF-03 is a workaround (Windows without Docker): selector loop in the README command; cause not proven.
+- For a decision: skill-skipping name rule, wider `.gitignore`, assumed memory for models. See the build report.
+- Not tested: iPhone, ProBook, native Linux, real models beside the new limits.
+
 ## Quality
 
 - No critical or high bug open. 7 medium (BL-31, BL-39, BL-40, BS-04, BS-24, BS-25, TF-01) and 17 low: [bugs.md](../../bugs.md).

@@ -8,7 +8,7 @@ R-004 R-005 R-006 R-007 R-010 R-107 R-193
 
 ```text
 core/            Python package: app.py main.py config.py context.py pipeline.py ws.py text.py
-  models.py audio.py
+  models.py audio.py images.py
   db/ skills/ matcher/ personalities/        wave 1 "core" agent
   auth/          session check, PIN, face, voice profiles
   voice/         clips, speech to text, voice check run, synthesis, audio cache
@@ -63,7 +63,9 @@ class Settings:
 timezone: Asia/Kolkata
 session: {idle_minutes: 20, ask_face_on_reload: false}
 pin: {min_digits: 6, max_attempts: 5, lock_minutes: 15}
-limits: {text_chars: 2000, phrase_chars: 200, clip_seconds: 30, clip_bytes: 5242880, image_bytes: 2097152}
+limits: {text_chars: 2000, phrase_chars: 200, clip_seconds: 30, clip_bytes: 5242880, image_bytes: 2097152,
+  connections: 96, header_seconds: 10, body_seconds: 60, open_body_bytes: 33554432, sockets: 64, open_clips: 4,
+  clip_open_seconds: 90, pending_commands: 256}   # what clients may hold at once (BS-25)
 match: {cutoff: 85, margin: 5, suggest_cutoff: 60}
 confirm: {expires_seconds: 60}
 outbound_timeout_s: 10
@@ -91,7 +93,7 @@ Set by the image or a test compose file only, never in `.env`: `JARVIS_DATA_DIR`
 true in `/api/auth/status`; D-041). No setting or variable selects a fake model.
 
 Bounds, checked at start: every count, size and time is above zero; `pin.min_digits` >= 6, `pin.max_attempts` 1-10,
-`pin.lock_minutes` >= 1; cutoffs stay inside their range and `match.suggest_cutoff` <= `match.cutoff`. A site origin is
+`pin.lock_minutes` >= 1; cutoffs stay inside their range, `limits.open_body_bytes` holds at least one body, and `match.suggest_cutoff` <= `match.cutoff`. A site origin is
 `http(s)://host[:port]` only (no user, path, query or `*`), lowercased and without the default port. `backup.hour` is in
 the config time zone.
 
@@ -113,7 +115,8 @@ class Database:
 **Migrations:** `core/db/migrations/NNNN_text.sql` and `skills/<name>/migrations/NNNN_text.sql`, applied in number order at
 start, each in one transaction (explicit `BEGIN`, one `execute` per statement, never `executescript`), recorded in `schema_migrations(owner TEXT, version INTEGER, applied_at TEXT,
 PRIMARY KEY(owner, version))` (`owner` is `core` or the skill name). A shipped file is never edited. A skill creates and
-alters only its own tables. If the database holds a version that an installed owner's code does not have, that owner fails:
+alters only its own tables. A file may not hold `BEGIN`, `COMMIT`, `END`, `ROLLBACK`, `SAVEPOINT` or `RELEASE`: it fails.
+If the database holds a version that an installed owner's code does not have, that owner fails:
 core refuses to start, a skill is skipped. A removed skill's tables stay. Health is 503 while an installed skill's
 migration has failed, so a deploy rolls back; the app and the other skills still run.
 
@@ -130,7 +133,8 @@ the app, delete `jarvis.db-wal` and `jarvis.db-shm`, then copy the backup over `
 | `settings` | `key` TEXT PK, `value` TEXT. Keys: `active_personality`, `known_personalities`, `pin_hash`, `pin_failed`, `pin_locked_until`, `face_failed`, `face_locked_until`, `backup_last` |
 
 Built-in phrases are inserted only when their `seed_key` is absent. If the user's own phrase already has the same
-`phrase_key`, the user's row wins and the built-in is skipped and logged. Editing keeps `seed_key`; deleting a built-in sets
+words with placeholders in the same places (whatever their names), the user's row wins and the built-in is skipped and
+logged. Editing keeps `seed_key`; deleting a built-in sets
 `deleted=1` (other rows are removed).
 
 ## 4. Skills
@@ -172,6 +176,7 @@ async def add(ctx: Context, text: str) -> str | Reply
 async def confirm_add(ctx: Context, text: str) -> str | Confirmation   # optional; default "Are you sure?"
 async def tick(ctx: Context) -> str | Reply | None                     # an event
 async def fixed_lines(ctx: Context) -> list[str]                       # optional; audio made ahead of time
+def check_config(config: Mapping[str, Any]) -> str | None              # optional, plain function; asked once at start
 ```
 
 - **Errors:** raise `SkillError` for a plain-words failure (validation in `confirm_<action>` too: nothing is then pending).
@@ -182,9 +187,12 @@ async def fixed_lines(ctx: Context) -> list[str]                       # optiona
   NULL). Unclear input (`unknown`, or a suggestion) whose first word is the first word of a private action's phrase
   stores no heard words; other unclear input keeps them, because history shows it (R-108).
 - **Not set up:** a missing `requires` entry keeps the skill loaded; its actions answer "<skill> is not set up yet:
-  <names> missing." with status `error`.
-- **Broken or removed:** a folder with bad YAML, a missing function, a failed import, a failed migration or a duplicate
-  built-in phrase is skipped and logged by folder name. Its `commands` rows stay, run nothing and show as unavailable.
+  <names> missing." with status `error`. A reason returned by `check_config`, or an exception from it, does the same with
+  "<skill> is not set up: <reason>" (`notes.read_count` is a whole number from 1 to 100).
+- **Broken or removed:** a folder with bad YAML, a missing function, a failed import, a failed migration, a duplicate
+  built-in phrase (same fixed words, placeholders in the same places), a phrase starting with a held personality's name
+  (section 10), the folder name `core`, or a router with startup or shutdown hooks, a lifespan or an included router is
+  skipped and logged by folder name. Its `commands` rows stay, run nothing and show as unavailable.
 - **Events:** APScheduler `AsyncIOScheduler`. A returned text or a failure is written to history (`source=event`);
   nothing is pushed to the page (D-024).
 - **Routes:** `routes.py` may export `router: fastapi.APIRouter`; core mounts it at `/api/skills/<name>`. The session and
@@ -253,8 +261,9 @@ def read(data_dir: Path) -> Stats                  # cpu_percent, memory and dis
 R-014 R-015 R-016 R-017 R-018 R-021 R-039 R-043 R-044 R-045 R-046 R-047 R-051 R-052 R-056 R-057 R-058 R-059 R-060 R-061 R-062 R-185 R-186 R-187 R-188 R-189 R-190 R-199
 
 **Normalising** (`core.text.normalize(s) -> str`): casefold, `’` to `'`, `what is` to `what's`, punctuation other than `'`
-inside a word separates words (`Jarvis,note` is two), collapse spaces. Punctuation between fixed words and free text is
-not part of the text. Used for fixed words and names only. Free text is cut from the original: typed input loses
+inside a word separates words (`Jarvis,note` is two), collapse spaces. Used for fixed words and names only. Punctuation
+attached to a fixed word is not part of free text (`{text}`, `{event}`); marks with a space on both sides are (D-054).
+Free text is cut from the original: typed input loses
 outer spaces; speech also loses one final full stop (D-017).
 
 **Wake name:** the input starts with the whole words of a personality's `name` or `also_heard_as` entry, equal after
@@ -280,14 +289,17 @@ async def reload() -> None                    # call after writing `commands`
 
 The score (0-100, `rapidfuzz.fuzz.ratio`) compares a phrase's fixed words with the input words in the same places;
 placeholders take the rest. A fixed word of three letters or fewer must match exactly, and so must the only fixed word
-of a phrase with placeholders. Input with words that no fixed word or placeholder takes is never a `Match`. All fixed
+of a phrase with placeholders. Every fixed word of a phrase with `{text}` or `{event}` must be exact; otherwise it is
+only suggested (D-053). Input with words that no fixed word or placeholder takes is never a `Match`. All fixed
 words exact beats any fuzzy score; then more fixed words wins. `Match` needs score >= `cutoff` and, unless it is exact, a
 lead of `margin` over the best other action or arguments; otherwise `Suggestion` if >= `suggest_cutoff`, else None.
 
 **Day and time** (`core/matcher/daytime.py`), split at the last valid `on {day} at {time}`; `on` may be left out before
-`today` or `tomorrow`. Days: today, tomorrow, a weekday (next one; today only if the time is ahead), `5 March`, `March 5`
-(today if the time is still ahead, else next year; `29 February` only in leap years). Times: `5 pm`, `5:30 pm`, `17:00`, `noon`, `midnight`, with `p.m.` and number words (`five thirty pm`).
-No am or pm asks for it; an impossible date or a past time is refused (D-015).
+`today` or `tomorrow`. Days: today, tomorrow, a weekday (next one; today only if the time is ahead), `5 March`, `March 5`,
+`5th March`, `March 5th` (today if the time is still ahead, else next year; `29 February` only in leap years). Times: `5 pm`, `5:30 pm`, `5.30 pm`, `17:00`,
+`noon`, `12 noon`, `midnight`, with `p.m.` and number words (`five thirty pm`).
+No am or pm asks for it; `next friday` is refused with a question (D-055); an impossible date or a past time is refused
+(D-015).
 
 **Pipeline** (`core/pipeline.py`), used by every input path:
 
@@ -307,12 +319,14 @@ class CommandResult:                 # JSON in section 7; `fixed` is not sent
     fixed: bool = False              # audio may be cached; always False for a private action
 ```
 
-A command runs in its own task, so a dropped connection neither cancels nor repeats it.
+A command runs in its own task, so a dropped connection neither cancels nor repeats it. A failed history write is logged
+and does not change the result. A lone surrogate in a reply is replaced before it is stored or sent.
 
 **Confirmation:** one per session, in memory only: `id` (random), skill, action, args, expires after
 `confirm.expires_seconds`. Input `yes` or `no` (name optional) answers it. Any other input, with or without a name,
 cancels it and is handled normally. A newer input also voids a question that an older, slower command has yet to ask.
-"Yes" removes the pending question before the action runs, so it runs once. A spoken `yes` counts only for a question
+"Yes" removes the pending question before the action runs, so it runs once. On yes the day and time as matched are checked
+again; a past one is refused (status `error`) and nothing runs. A spoken `yes` counts only for a question
 created before `recorded_at`. A spoken `yes` with `speech_seconds` under `voice_check.confirm_min_seconds` saves nothing,
 keeps the question and asks for a tap or a longer answer (D-008); while a question is pending, a too-short clip gets that
 reply whatever the voice check says (`short_reply`). With nothing pending, `yes` says there is nothing to confirm.
@@ -326,14 +340,18 @@ All under `/api`; JSON in and out unless stated. Everything else under `/` serve
 - `Host` must be the host of an allowed origin, `127.0.0.1` or `localhost`; else 403.
 - While the auth stub is in place (`core.auth.IS_STUB`): the app refuses to start if any site origin's host is not
   `127.0.0.1` or `localhost`, and a request or handshake whose peer address is neither loopback nor the container's
-  default gateway gets 403 (R-203, C-07). `tests/core/test_auth_stub.py` fails once `docs/reports/wave-2/summary.md`
+  default gateway (trusted only inside a container) gets 403 (R-203, C-07). `tests/core/test_auth_stub.py` fails once `docs/reports/wave-2/summary.md`
   exists and the stub is still there.
 - Methods other than GET and HEAD, and the WebSocket handshake, need an `Origin` in `site_origins`; else 403 `bad_origin`.
 - Every `/api` path needs a session except the **exempt** list: `GET /api/health`, `GET /api/auth/status`,
   `POST /api/auth/face`, `POST /api/auth/pin` (all but health are unlock routes). Static files are exempt. No session:
   401 `locked`.
 - Bodies over their limit: 413, counted while streaming, also without `Content-Length`, before parsing. The limit is `clip_bytes` for `audio/*`, `image_bytes` for `image/*`, else 64 KiB.
-  Text over `text_chars` is also 413.
+  Text over `text_chars` is also 413; text with a lone surrogate is 400 `bad_request`.
+- All declared bodies together are at most `open_body_bytes` (503 `unavailable`) and each arrives within `body_seconds`
+  (400 `bad_request`); both close the connection. Over `connections` open (8 more for loopback) a new one is closed, as is
+  one whose headers take over `header_seconds`.
+- Responses refuse framing; `Cache-Control` is `no-store` under `/api`, else `no-cache`.
 - An unhandled error, HTTP or WebSocket, is caught by the middleware, logged by `SafeLogger`, not raised again, and
   answered 500 `error`. A route reads audio or image bytes from the raw body, never multipart (no temp files).
 
@@ -435,9 +453,12 @@ audio is binary. `id` is chosen by the client (at most 64 characters) and echoed
 | `{"type":"result","id":"c1", …CommandResult}` | always before any audio |
 | `{"type":"audio","id":"c1","seq":0,"filler":false,"mime":"audio/wav"}` then one binary frame | one per sentence, in order; `filler` is the "Let me check" line. Header and frame go under one send lock |
 | `{"type":"audio.end","id":"c1","ok":true}` | `ok:false`: synthesis failed, the text stands |
-| `{"type":"error","id":"c2","code":"too_large","message":"…"}` | `bad_request` or `too_large`; the socket stays open |
+| `{"type":"error","id":"c2","code":"too_large","message":"…"}` | `bad_request` or `too_large`; the socket stays open. A lone surrogate is `bad_request` |
 | `{"type":"locked"}` then close 4401 | sent at `expires_at`; after it nothing else is sent |
 | `{"type":"pong"}` | |
+
+A message over 1 MiB closes the socket (1009), so the page sends audio in smaller frames. Over `sockets` open: accepted,
+then closed 1013. Over `open_clips` or `pending_commands`, or a clip open past `clip_open_seconds`: `error` `bad_request`.
 
 The page derives its states: listening while recording, thinking from `clip.end` to `result`, speaking while audio plays.
 The server checks the session again when a message arrives and before each send, and at `expires_at` asks
@@ -456,7 +477,8 @@ SendAudio = Callable[[int, bool, bytes], Awaitable[None]]     # seq, filler, wav
 ```
 
 `core/ws.py` owns framing and limits. `core/audio.py` has `decode(data: bytes, mime: str) -> Audio` (in memory, 16 kHz
-mono), used by voice and enrolment. `clip` decodes, stops decoding and rejects past `limits.clip_seconds`, runs `core.auth.verify_speaker`
+mono), used by voice and enrolment; a sample rate outside 8000-192000 Hz is refused, and rate and length are tested
+before resampling. `clip` decodes, stops decoding and rejects past `limits.clip_seconds`, runs `core.auth.verify_speaker`
 and speech to text at the same time, and calls the pipeline only after the check passed. A check that fails, errors
 or passes `timeout_s` runs nothing ("Sorry, I only listen to Archit."); with no voice profile spoken commands run nothing.
 An empty or silent clip asks for a repeat. `clip` passes the duration of detected
@@ -488,7 +510,8 @@ executor per model (speech to text and the voice check can overlap). Voice score
 voice embeddings; face score is the highest cosine against any stored face; pass at the config cutoff. Profiles whose
 `model` differs from `model_id` are ignored (enrol again). Model files live in `models_dir` (a volume), fetched by
 `python -m core.voice.fetch` and `python -m core.auth.fetch` from pinned URLs and checked by SHA-256; after that, voice and unlock need no network. No audio or image is written
-to disk at any point. An image over 12 megapixels is refused from its header, before it is decoded.
+to disk at any point. An image over 12 megapixels is refused from its header, before it is decoded: call `core.images.jpeg_size(bytes)` first;
+it also refuses anything that is not a JPEG.
 
 **Face models (D-051, replaces D-035):** OpenCV `FaceDetectorYN` (YuNet, MIT) finds the face and `FaceRecognizerSF`
 (SFace, Apache-2.0) aligns it and gives 128 numbers, which the adapter L2-normalises. Package
@@ -530,6 +553,8 @@ The newcomer is refused if, for any pair, the spelling is too alike (`rapidfuzz.
 or above `name_similarity`) or the sound is: equal, non-empty `jellyfish.metaphone` codes of the letters with spaces
 removed. A name or mishearing is also refused if it equals the first word of a phrase, `yes` or `no`. Tests keep the
 pairs that must be refused (Jarvis/Jervis, Yuki/Yuuki, Yuki/Yookey) and allowed (Jarvis/Friday, Jarvis/Yuki).
+The default and the known personalities (if neither is installed, the first) are
+never refused for a command word; a skill whose phrase starts with one of their names or mishearings is skipped.
 Personalities already in `known_personalities` win, then folder order. Loaded at start. If the stored active one is gone,
 `personalities.default` or the first installed is used. The log line names both folders.
 
@@ -590,8 +615,9 @@ R-078 R-144 R-145 R-147 R-148 R-161 R-164 R-170 R-171 R-174 R-196 R-205
 - One container `jarvis`: one uvicorn process (no extra workers, no access log), port 8000 published as `127.0.0.1:8000`,
   non-root, volumes `jarvis-data:/data` and `jarvis-models:/models`, and `./config`, `./skills`, `./personalities` mounted
   read-only, so a change there needs only a restart. `mem_limit: 3g`, `cpuset: "0-3"`, restart `unless-stopped`,
-  `cap_drop: [ALL]`, `no-new-privileges`, a `pids_limit` and rotated logs. `.dockerignore` keeps keys, tokens, `.env` files
-  and databases out of the image.
+  `cap_drop: [ALL]`, `no-new-privileges`, a `pids_limit`, rotated logs and `memswap_limit: 3g` (no swap). uvicorn runs with
+  `--http core.main:Connections --ws-max-size 1048576 --no-proxy-headers`. `.dockerignore` and `.gitignore` keep keys,
+  tokens, `.env` files, databases, photos, audio and `.npy` files out; avatars, `web/public/` and `docs/images/` are kept.
 - Deployment requires Docker Engine 28 or later (older ones let LAN hosts reach ports published on 127.0.0.1);
   `deploy.sh` checks it.
 - `homeassistant` (added in wave 2 under compose profile `smarthome`): `mem_limit: 1g`, `cpuset: "0-3"`. Together 4 cores
@@ -603,7 +629,9 @@ R-078 R-144 R-145 R-147 R-148 R-161 R-164 R-170 R-171 R-174 R-196 R-205
   by hand. A backup file is mode 0600 and has no `sessions` rows; the copy that leaves the machine is encrypted (built in
   wave 4, D-048). Pre-deploy backups rotate apart from the daily ones.
 - Python 3.13, every version pinned (`requirements.lock`); image tags fixed.
-- pytest markers: `models` (loads real models) and `docker` (needs Docker); both are excluded by default and run alone.
+- pytest markers: `models` (loads real models), `docker` (needs Docker) and `browser` (uses the running site in a real
+  browser). All are excluded by default; `models` and `docker` run alone.
   `python scripts/check.py` runs lint, types, tests and web checks in parallel; `--docker` builds the image beside them,
-  then runs the two speech checks together and checks health. Run it with the `.venv` Python.
+  then runs the two speech checks together and checks health; `--browser` also runs the browser tests, after the web build,
+  on its page. Run it with the `.venv` Python.
   `python scripts/check_secrets.py` before every push.

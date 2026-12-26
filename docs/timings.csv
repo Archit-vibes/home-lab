@@ -26,3 +26,8 @@ wave,task,agent,start,end,minutes
 1,quality-functional,test-functional,2026-12-26T21:39:43+05:30,2026-12-26T22:05:15+05:30,25.5
 1,quality-integration,test-integration,2026-12-26T21:39:42+05:30,2026-12-26T22:07:24+05:30,27.7
 1,quality-pass,quality-orchestrator,2026-12-26T21:38:59+05:30,2026-12-26T22:18:55+05:30,39.9
+1,fix1-runtime,build-agent-b,2026-12-26T22:21:16+05:30,2026-12-26T22:32:32+05:30,11.3
+1,fix1-edge,build-agent-c,2026-12-26T22:21:13+05:30,2026-12-26T22:40:51+05:30,19.6
+1,fix1-logic,build-agent-a,2026-12-26T22:21:21+05:30,2026-12-26T22:42:24+05:30,21.1
+1,fix1-web,build-agent-d,2026-12-26T22:21:14+05:30,2026-12-26T22:44:40+05:30,23.4
+1,fix1-edge-r2,build-agent-c,2026-12-26T22:52:28+05:30,2026-12-26T22:54:27+05:30,2.0

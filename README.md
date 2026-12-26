@@ -31,10 +31,11 @@ JARVIS_VERSION=$(git rev-parse --short HEAD) docker compose up -d --build
 Docker Engine 28 or later is needed: older ones let LAN hosts reach ports published on 127.0.0.1. Compose mounts
 `config/`, `skills/` and `personalities/` read-only, so a change there needs only `docker compose restart`.
 
-Keep `--loop asyncio:SelectorEventLoop` on Windows without Docker. Python's default loop there can leave a dropped
-connection half closed, and the server can then hang on stop (see [python/cpython#160429](https://github.com/python/cpython/issues/160429),
-fixed for Python 3.14, with no fix for 3.13). If a server started without it hangs, press Ctrl+C again or end the
-process. Linux and the Docker image are not affected.
+Keep `--loop asyncio:SelectorEventLoop` on Windows without Docker. With Python's default loop there the server sometimes
+hung on stop after a dropped connection; with this one it did not. The likely cause is a fault in Python
+([python/cpython#160429](https://github.com/python/cpython/issues/160429), patched for newer versions, no patch seen
+for 3.13), though that is not proven. If a server hangs, press Ctrl+C again or end the process. Linux and the Docker
+image are not affected.
 
 The limits on connections, bodies, sockets and recordings are under `limits` in `config/jarvis.yaml`. Compose gives
 the app 3 GB and no swap: a container that passes it is killed and restarted.

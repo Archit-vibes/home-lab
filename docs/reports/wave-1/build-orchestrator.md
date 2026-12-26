@@ -1,40 +1,44 @@
 # Build orchestrator, wave 1
 
-Task: wave 1, the build findings in [bugs.md](../../bugs.md), and the face model change (D-051).
-Result: done and merged into `main`, not pushed. Workers: [core](build-core.md), [web](build-web.md), [secrets](build-secrets.md).
+## Fix round 1 (all open rows of [bugs.md](../../bugs.md) except BS-27, accepted until wave 2, D-056)
+Result: 24 rows "fixed, needs retest", merged into `main`, not pushed. No quality-team test was changed.
+Workers: [logic](fix1-logic.md), [runtime](fix1-runtime.md), [edge](fix1-edge.md), [web](fix1-web.md).
+Each worker saw its new tests fail before the fix, except: the image helper (new code) and `watch.test.ts` (the browser
+test is its failing proof).
 
-## Changed by me
-- [contracts](../../contracts.md): sound comparison (D-044), every open build finding, D-046 to D-049, D-051.
-- `scripts/check.py`: image builds beside the checks, speech checks run together, one-line message for the wrong Python.
-- Dependencies: `av`, `psutil`, `jellyfish`, `opencv-python-headless==5.1.0.95`. `face.cutoff` 0.363. Two licence rows.
-- `bugs.md`: Status column only, 53 rows set to "fixed, needs retest". 19 of them are contract text only, code later.
+### Changed by me
+- [contracts](../../contracts.md): every line the fixes change, the `browser` marker, `--browser`, the new limits.
+- `bugs.md` Status column; one README paragraph on TF-03 reworded so it claims no more than is known.
 
-## Checks run by me on merged `main`
-- `scripts/check.py --docker`: all passed. 597 pytest, 61 web tests, 0 failed; lint, format, types, web build; image
-  built, speech imports (torch CPU, OpenCV with no CUDA) and audio, healthy, health and page.
-- `scripts/check_secrets.py --all`: passed (49 commits; rerun before pushing).
-- Own container, real Edge at 390 px: notes typed and read back exactly (double space, `<b>` shown as text), also after a
-  restart; time, date, "Yuki" greeting, unsure input suggests; notes screen; no sideways scroll. The only page error was
-  a missing favicon. Foreign Origin and Host refused; note marker absent from the log. Container, volumes, image removed.
-- Both model files downloaded to a scratch folder: SHA-256 match, load in OpenCV 5.1.0, 128 numbers out.
+### Checks run by me
+- After each merge `scripts/check.py`: only the failures belonging to unmerged branches, except after the edge merge:
+  4 new errors (socket cap 32 under one integration module's open sockets). Sent back; now 96 connections, 64 sockets.
+- After the last merge, `check.py --browser`: 1041 pytest, 107 web, 120 browser tests passed, 0 failed.
+- Final `check.py --docker --browser`: FINAL_RESULT
+- BS-04 original probe: the 757-byte file is refused, peak 48 MiB (was 1.8 GB). `check_secrets.py --all`: passed.
+- No tracked file is ignored (`git ls-files -ci --exclude-standard` empty). Worktrees, branches and test containers gone.
 
-## Review
-- Sent back and fixed: the page reconnected every second for ever after a refused Origin (test added).
-- Core, web and secrets diffs otherwise accepted.
+### Review
+Four diffs read; accepted apart from the socket cap.
 
-## Doubts for the top orchestrator
+### TF-03
+Windows without Docker only. The README command now uses the selector loop (0 of 25 hangs, test-functional). The cause
+is probably CPython #160429, not proven, and the hang was not reproduced in this round.
+
+### Doubts for the top orchestrator
 | Item | Choice and reason | Undo |
 | --- | --- | --- |
-| BS-07 as worded clashes with R-108 (history shows an unmatched input) | Unclear input drops its words only if its first word starts a private phrase; otherwise kept. A private command with a wrong first word is still stored. Recommend accept | Easy |
-| R-193 and R-206 still say InsightFace | Quality or you reword them for D-051 | Easy |
-| A spoken yes with no recording time or speech length does not count | Safer; the voice agent must pass both | Easy |
-| Secrets check still misses parts of BS-19, BS-21, BS-23 (stash, custom refs, PINs, phone numbers) | Outside the five findings asked for; recommend leaving | Easy |
-| SFace accuracy and its OpenCV 5 engine on real faces are unmeasured | Keep until the tests with people (D-051) | Medium: enrol again |
+| A skill whose phrase starts with the default or a known personality's name is skipped, so renaming a known personality to a command word skips that skill (BL-40) | A skill can never remove Jarvis or stop the app. Recommend accept | Easy |
+| `.gitignore` now ignores images and audio everywhere except avatars, `web/public/`, `docs/images/` (BS-30) | A new picture elsewhere is silently left out of git and the image. Recommend accept | Easy |
+| Not asked for: `notes.read_count` capped at 100; skill routers with hooks, lifespan or `include_router` are refused | Both close start or run-time failures. Recommend accept | Easy |
+| Client limits (96 connections, 64 sockets, 4 clips, 32 MiB of bodies) assume models take up to 2 GB | Arithmetic only; measure in wave 2. Recommend accept | Easy: config |
+| Wave 2 voice must send audio in messages under 1 MiB, and call `jpeg_size` before decoding a photo | In contracts sections 8 and 9 | Easy |
+| Rows marked fixed that are only partly provable here: BS-25, BS-32 (no native Linux), TF-03 | Quality retests; TF-03 is a workaround, not a product fix | - |
 
-## Not tested
-iPhone and Safari, the ProBook, Docker on native Linux (the gateway rule used fakes; mounted folders must be readable by
-uid 10001), Vite dev proxy, README on a clean machine, cron events firing, audio decoding of real recordings, any voice
-or face model in the app. BS-13 (Docker 28+) is only documented.
+### Not tested
+iPhone and Safari (on-screen keyboard may cover the box), the ProBook, native Linux, real models beside the new limits,
+a real recorder's clips, peak memory of `check.py --browser`, Docker figures for limits after they were raised.
 
-## Before wave 2
-`tests/core/test_auth_stub.py` fails once `docs/reports/wave-2/summary.md` exists while the auth stub remains.
+## Original build (before quality testing)
+Built the typed-command app, the wave 0 build findings and D-051; full text at commit `c4eb43e`. Open from it: R-193 and
+R-206 still name InsightFace; the secrets check misses parts of BS-19, BS-21, BS-23; face and voice models unmeasured.
