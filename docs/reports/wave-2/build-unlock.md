@@ -1,12 +1,9 @@
 # Wave 2 build: unlock (w2-unlock)
-
 **Task:** PIN, sessions, attempt locks, enrolment, face and speaker models, unlock and setup screens; the stub is gone.
 **Result:** built and run. One integration test fails (quality team's file, see Questions). Branch `worktree-agent-a4f6bdfba6aa53a0d`.
-
 **Files:** `core/auth/`, `core/middleware.py`, `core/config.py` (min <= max), `core/app.py` (2 lines: stub refusal call removed),
 `web/src/screens/{unlock,setup}/`, `tests/auth/`, `tests/fakes/{app,faces}.py`, `tests/browser/site.py`, `tests/core/` (9 files the stub's
 removal broke), `tests/integration/harness.py` (own commit c2443f9; 109 collected test names identical before and after).
-
 **Run** (logs in `logs/w2-unlock/`)
 - `check.py --browser`: ruff, format, mypy clean; pytest 1234 passed, 1 failed; web 147 passed, lint, types, build; browser 131 passed.
 - Models, in the app image: 6 passed, 101 deselected (real YuNet, SFace, Resemblyzer; `tests/auth -k auth`, with a temporary
@@ -16,7 +13,6 @@ removal broke), `tests/integration/harness.py` (own commit c2443f9; 109 collecte
 - App image: health ok, set_pin, unlock, both enrolment starts, clear_lock; PIN not in the container log.
 - Edge with fake camera and mic, **fake models**: PIN, face and voice set-up, Lock now, face unlock all worked.
 - `check_secrets.py`: passed.
-
 **Found and fixed:** Resemblyzer's weights did not load on the pinned torch; its file is now hash-checked, then loaded with `weights_only=False`.
 
 **Bugs** (tests in `tests/auth/` unless said)
