@@ -1,0 +1,127 @@
+"""The faster-whisper and Piper adapters against stand-in packages, and `load_models`."""
+
+import io
+import sys
+import types
+import wave
+from pathlib import Path
+from typing import Any, ClassVar
+
+import numpy as np
+import pytest
+
+from core.config import Config, SttConfig
+from core.models import ModelUnavailable
+from core.voice import load_models
+from core.voice.stt import FILES, FasterWhisper, folder
+from core.voice.synth import DEFAULT_VOICE, Piper
+from tests.fakes.app import settings_for
+
+SILENCE = np.zeros(16_000, dtype=np.float32)
+
+
+class Whisper:
+    made: ClassVar[list[tuple[str, dict[str, Any]]]] = []
+    asked: ClassVar[list[dict[str, Any]]] = []
+
+    def __init__(self, path: str, **kwargs: Any) -> None:
+        self.made.append((path, kwargs))
+
+    def transcribe(self, audio: Any, **kwargs: Any) -> tuple[list[Any], None]:
+        self.asked.append(kwargs)
+        return [types.SimpleNamespace(text=" Jarvis,"), types.SimpleNamespace(text=" hello. ")], None
+
+
+@pytest.fixture
+def whisper(monkeypatch: pytest.MonkeyPatch) -> type[Whisper]:
+    Whisper.made.clear()
+    Whisper.asked.clear()
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Whisper))
+    return Whisper
+
+
+def files(models: Path) -> None:
+    folder(models, "base").mkdir(parents=True)
+    for name in FILES:
+        (folder(models, "base") / name).write_bytes(b"x")
+
+
+def test_speech_to_text_is_loaded_and_asked_as_configured(tmp_path: Path, whisper: type[Whisper]) -> None:
+    files(tmp_path)
+    stt = FasterWhisper(tmp_path, SttConfig())
+    assert stt.transcribe(SILENCE, ["Jarvis", "Yuki"]) == "Jarvis, hello."
+    assert stt.transcribe(SILENCE, []) == "Jarvis, hello."
+    assert whisper.made == [
+        (
+            str(tmp_path / "faster-whisper-base"),
+            {"device": "cpu", "compute_type": "int8", "cpu_threads": 4, "local_files_only": True},
+        )
+    ]
+    first, second = whisper.asked
+    assert first["beam_size"] == 1 and first["language"] == "en" and first["hotwords"] == "Jarvis, Yuki"
+    assert second["hotwords"] is None
+
+
+def test_speech_to_text_without_its_files_or_package_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(ModelUnavailable, match=r"model\.bin"):
+        FasterWhisper(tmp_path, SttConfig()).load()
+    files(tmp_path)
+    monkeypatch.setitem(sys.modules, "faster_whisper", None)  # makes the import fail
+    with pytest.raises(ModelUnavailable, match="not installed"):
+        FasterWhisper(tmp_path, SttConfig()).transcribe(SILENCE, [])
+
+
+class Voice:
+    loads: ClassVar[list[Path]] = []
+    scales: ClassVar[list[float | None]] = []
+    config = types.SimpleNamespace(sample_rate=22_050, length_scale=1.0)
+
+    @classmethod
+    def load(cls, path: Path) -> "Voice":
+        cls.loads.append(path)
+        return cls()
+
+    def synthesize(self, text: str, syn_config: Any = None) -> list[Any]:
+        self.scales.append(syn_config and syn_config.length_scale)
+        return [types.SimpleNamespace(audio_int16_bytes=b"\x01\x00" * 100) for _ in range(2)]
+
+
+@pytest.fixture
+def piper(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Piper:
+    Voice.loads.clear()
+    Voice.scales.clear()
+    package = types.SimpleNamespace(PiperVoice=Voice, SynthesisConfig=types.SimpleNamespace)
+    monkeypatch.setitem(sys.modules, "piper_tts", package)
+    for name in (f"{DEFAULT_VOICE}.onnx", f"{DEFAULT_VOICE}.onnx.json"):
+        (tmp_path / name).write_bytes(b"x")
+    return Piper(tmp_path)
+
+
+@pytest.mark.parametrize(("pitch", "rate", "scale"), [(1.0, 22_050, None), (1.2, 26_460, 1.2)])
+def test_piper_gives_a_wav_and_shifts_pitch(piper: Piper, pitch: float, rate: int, scale: float | None) -> None:
+    for _ in range(2):
+        data = piper.synthesize("Hello.", DEFAULT_VOICE, pitch)
+    with wave.open(io.BytesIO(data)) as heard:
+        assert (heard.getframerate(), heard.getnchannels(), heard.getsampwidth(), heard.getnframes()) == (
+            rate,
+            1,
+            2,
+            200,
+        )
+    assert len(Voice.loads) == 1 and Voice.scales == [scale, scale]
+
+
+def test_an_unknown_voice_is_unavailable(piper: Piper) -> None:
+    with pytest.raises(ModelUnavailable, match="nobody"):
+        piper.synthesize("Hello.", "nobody", 1.0)
+
+
+def test_loading_the_models_never_raises_for_what_is_missing(tmp_path: Path) -> None:
+    settings = settings_for(tmp_path, config=Config(models_dir=str(tmp_path / "none")))
+    stt, synth = load_models(settings)
+    with pytest.raises(ModelUnavailable):
+        stt.transcribe(SILENCE, [])
+    with pytest.raises(ModelUnavailable):
+        synth["piper"].synthesize("Hello.", DEFAULT_VOICE, 1.0)
