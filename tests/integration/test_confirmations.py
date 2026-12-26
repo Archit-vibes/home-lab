@@ -47,48 +47,48 @@ def test_a_question_can_be_answered_on_any_path_once(
     assert shared.runs(name) == (["launched"] if answer == "yes" else [])
 
 
-def test_many_yeses_at_the_same_moment_run_it_once(server: Server) -> None:
-    pages = [server.socket() for _ in range(4)]
+def test_many_yeses_at_the_same_moment_run_it_once(shared: Server) -> None:
+    pages = [shared.socket() for _ in range(4)]
     for round in range(5):
         name = f"rocket {round}"
-        question = server.say(f"launch {name}")["confirm"]["id"]
+        question = shared.say(f"launch {name}")["confirm"]["id"]
         together = Barrier(8)
 
         def tap(index: int, question: str = question, together: Barrier = together) -> bool:
             page = pages[index % 4]
             together.wait()
             if index >= 4:
-                return server.confirm(question).status_code == 200
+                return shared.confirm(question).status_code == 200
             page.send("confirm", id="tap", confirm_id=question, answer="yes")
             return bool(page.receive()["type"] == "result")
 
         with ThreadPoolExecutor(8) as pool:
             assert sum(pool.map(tap, range(8))) == 1
-        assert server.runs(name) == ["launched"]
+        assert shared.runs(name) == ["launched"]
 
 
-def test_another_input_from_any_connection_cancels_the_question(server: Server) -> None:
-    first, second = server.socket(), server.socket()
+def test_another_input_from_any_connection_cancels_the_question(shared: Server) -> None:
+    first, second = shared.socket(), shared.socket()
     question = first.ask("c1", "launch rocket")["confirm"]["id"]
     assert second.ask("c1", "what time is it")["status"] == "ok"
-    assert server.confirm(question).status_code == 404
+    assert shared.confirm(question).status_code == 404
     assert first.ask("c2", "yes")["reply"] == "There is nothing to confirm."
-    assert server.runs("rocket") == []
+    assert shared.runs("rocket") == []
 
 
-def test_a_new_question_replaces_the_old_one(server: Server) -> None:
-    old = server.say("launch old")["confirm"]["id"]
-    new = server.say("launch new")["confirm"]["id"]
-    assert server.confirm(old).status_code == 404
-    assert server.confirm(new).status_code == 200
-    assert (server.runs("old"), server.runs("new")) == ([], ["launched"])
+def test_a_new_question_replaces_the_old_one(shared: Server) -> None:
+    old = shared.say("launch old")["confirm"]["id"]
+    new = shared.say("launch new")["confirm"]["id"]
+    assert shared.confirm(old).status_code == 404
+    assert shared.confirm(new).status_code == 200
+    assert (shared.runs("old"), shared.runs("new")) == ([], ["launched"])
 
 
-def test_a_wrong_id_leaves_the_question_open(server: Server) -> None:
-    question = server.say("launch rocket")["confirm"]["id"]
-    assert server.confirm("someone-elses").status_code == 404
-    assert server.confirm(question).json()["status"] == "ok"
-    assert server.runs("rocket") == ["launched"]
+def test_a_wrong_id_leaves_the_question_open(shared: Server) -> None:
+    question = shared.say("launch rocket")["confirm"]["id"]
+    assert shared.confirm("someone-elses").status_code == 404
+    assert shared.confirm(question).json()["status"] == "ok"
+    assert shared.runs("rocket") == ["launched"]
 
 
 def test_a_question_expires(stopped: Server) -> None:
@@ -102,26 +102,26 @@ def test_a_question_expires(stopped: Server) -> None:
     assert stopped.runs("rocket") == []
 
 
-def test_a_question_survives_a_lost_connection(server: Server) -> None:
-    page = server.socket()
+def test_a_question_survives_a_lost_connection(shared: Server) -> None:
+    page = shared.socket()
     question = page.ask("c1", "launch rocket")["confirm"]["id"]
     page.cut()
-    again = server.socket()
+    again = shared.socket()
     again.send("confirm", id="c1", confirm_id=question, answer="yes")
     assert again.receive()["reply"] == "rocket launched."
-    assert server.runs("rocket") == ["launched"]
+    assert shared.runs("rocket") == ["launched"]
 
 
-def test_a_newer_input_voids_a_question_still_being_made(server: Server) -> None:
-    first, second = server.socket(), server.socket()
+def test_a_newer_input_voids_a_question_still_being_made(shared: Server) -> None:
+    first, second = shared.socket(), shared.socket()
     first.say("slow", "ponder fate")
-    server.reached("fate")
+    shared.reached("fate")
     assert second.ask("c1", "yes")["reply"] == "There is nothing to confirm."
-    server.open("fate")
+    shared.open("fate")
     late = first.receive()
     assert (late["id"], late["status"], late["confirm"]) == ("slow", "cancelled", None)
     assert first.ask("c2", "yes")["reply"] == "There is nothing to confirm."
-    assert server.runs("fate") == []
+    assert shared.runs("fate") == []
 
 
 def test_a_yes_survives_the_connection_that_gave_it(server: Server) -> None:

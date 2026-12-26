@@ -36,30 +36,30 @@ def raw_request(server: Server, body: bytes, length: int) -> socket.socket:
 # Two at once, and slow handlers
 
 
-def test_a_slow_command_holds_up_nobody(server: Server) -> None:
-    first, second = server.socket(), server.socket()
+def test_a_slow_command_holds_up_nobody(shared: Server) -> None:
+    first, second = shared.socket(), shared.socket()
     first.say("slow", "slow job")
-    server.reached("job")
+    shared.reached("job")
     assert first.alive()  # the same connection, another one, and HTTP
     assert first.ask("c1", "what time is it")["status"] == "ok"
     assert second.ask("c1", "note meanwhile")["reply"] == "Noted."
-    assert server.say("read my last note")["reply"] == "Your last note: meanwhile"
-    assert server.http.get("/api/health").status_code == 200
-    server.open("job")
+    assert shared.say("read my last note")["reply"] == "Your last note: meanwhile"
+    assert shared.http.get("/api/health").status_code == 200
+    shared.open("job")
     done = first.receive()
     assert (done["id"], done["reply"]) == ("slow", "job is done.")
-    assert server.runs("job") == ["began", "ended"]
+    assert shared.runs("job") == ["began", "ended"]
 
 
-def test_answers_go_only_to_the_connection_that_asked(server: Server) -> None:
-    first, second = server.socket(), server.socket()
+def test_answers_go_only_to_the_connection_that_asked(shared: Server) -> None:
+    first, second = shared.socket(), shared.socket()
     first.say("same", "slow one")
     second.say("same", "slow two")
-    server.reached("one")
-    server.reached("two")
-    server.open("two")
+    shared.reached("one")
+    shared.reached("two")
+    shared.open("two")
     assert second.receive()["reply"] == "two is done."
-    server.open("one")
+    shared.open("one")
     assert first.receive()["reply"] == "one is done."
     assert first.alive() and second.alive()  # and nothing else was waiting in between
 
@@ -67,46 +67,46 @@ def test_answers_go_only_to_the_connection_that_asked(server: Server) -> None:
 # Lost connections
 
 
-def test_a_command_finishes_once_after_its_websocket_is_lost(server: Server) -> None:
-    page = server.socket()
+def test_a_command_finishes_once_after_its_websocket_is_lost(shared: Server) -> None:
+    page = shared.socket()
     page.say("slow", "slow job")
-    server.reached("job")
+    shared.reached("job")
     page.cut()
-    again = server.socket()
+    again = shared.socket()
     assert again.ask("c1", "what time is it")["status"] == "ok"
-    server.open("job")
-    wait_until(lambda: "slow job" in [row[0] for row in server.history()], "the lost command was in history")
+    shared.open("job")
+    wait_until(lambda: "slow job" in [row[0] for row in shared.history()], "the lost command was in history")
     assert again.alive()  # the answer is not sent to the new connection
-    assert server.runs("job") == ["began", "ended"]
-    assert [row[0] for row in server.history()].count("slow job") == 1
+    assert shared.runs("job") == ["began", "ended"]
+    assert [row[0] for row in shared.history()].count("slow job") == 1
 
 
-def test_a_command_finishes_once_after_its_request_is_lost(server: Server) -> None:
+def test_a_command_finishes_once_after_its_request_is_lost(shared: Server) -> None:
     body = json.dumps({"text": "slow job"}).encode()
-    connection = raw_request(server, body, len(body))
-    server.reached("job")
+    connection = raw_request(shared, body, len(body))
+    shared.reached("job")
     reset(connection)
-    server.open("job")
-    wait_until(lambda: server.history(), "the lost command was in history")
-    assert server.history() == [("slow job", "lab.slow", "job is done.", "ok", "typed")]
-    assert server.runs("job") == ["began", "ended"]
+    shared.open("job")
+    wait_until(lambda: shared.history(), "the lost command was in history")
+    assert shared.history() == [("slow job", "lab.slow", "job is done.", "ok", "typed")]
+    assert shared.runs("job") == ["began", "ended"]
 
 
-def test_half_a_request_or_message_runs_nothing(server: Server) -> None:
+def test_half_a_request_or_message_runs_nothing(shared: Server) -> None:
     body = json.dumps({"text": "note half"}).encode()
-    reset(raw_request(server, body[:-1], len(body)))
-    raw_request(server, body[:-1], len(body)).close()
-    page = server.socket()
+    reset(raw_request(shared, body[:-1], len(body)))
+    raw_request(shared, body[:-1], len(body)).close()
+    page = shared.socket()
     text = json.dumps({"type": "text", "id": "c1", "text": "note half"}).encode()
     page.connection.socket.sendall(bytes([0x81, 0x80 | len(text), 0, 0, 0, 0]) + text[:-1])
     page.cut()
-    clip = server.socket()
+    clip = shared.socket()
     clip.send("clip.start", id="c1", mime="audio/webm", source="phone")
     clip.connection.send(b"x" * 1000)
     clip.cut()
-    assert server.say("what time is it")["status"] == "ok"
-    assert server.notes() == []
-    assert len(server.history()) == 1
+    assert shared.say("what time is it")["status"] == "ok"
+    assert shared.notes() == []
+    assert len(shared.history()) == 1
 
 
 def test_many_lost_connections_leave_the_server_well(server: Server) -> None:
@@ -188,9 +188,9 @@ def test_a_broken_frame_ends_only_its_own_connection(shared: Server) -> None:
     assert page.close_code() == 1007
 
 
-def test_an_id_that_cannot_be_encoded_does_not_lose_the_answer(server: Server) -> None:
+def test_an_id_that_cannot_be_encoded_does_not_lose_the_answer(shared: Server) -> None:
     """TI-02. JSON may hold half an emoji ("\\ud83d"); a browser's JSON.stringify sends exactly that."""
-    page = server.socket()
+    page = shared.socket()
     page.say("\ud83d", "note answered")
     assert page.receive(timeout=10)["type"] in ("result", "error")
     assert page.alive()
@@ -250,10 +250,10 @@ def test_text_may_be_as_long_as_the_limit_and_no_longer(server: Server) -> None:
     assert len(server.notes()) == 2
 
 
-def test_escaped_text_within_the_limit_is_accepted_on_both_paths(server: Server) -> None:
+def test_escaped_text_within_the_limit_is_accepted_on_both_paths(shared: Server) -> None:
     """TI-04. An emoji written as JSON escapes takes twelve characters, not six."""
     body = json.dumps({"type": "text", "id": "c1", "text": "note " + "\U0001f600" * 1995})
-    page = server.socket()
+    page = shared.socket()
     page.connection.send(body)
     assert page.receive()["type"] == "result"
 
