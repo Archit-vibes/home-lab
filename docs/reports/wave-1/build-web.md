@@ -1,5 +1,4 @@
 # build-web (wave 1): the plain web page
-
 Branch: `worktree-agent-a29a2398f9e1c2ef4` (from e5434ab). Code commit 742ea87. Not merged, not pushed.
 
 ## Result
