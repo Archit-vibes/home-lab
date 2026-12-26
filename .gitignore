@@ -1,0 +1,37 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+client_secret*.json
+token*.json
+# personal data
+/data/
+*.db
+*.db-*
+*.sqlite*
+/recordings/
+/enrolment/
+/backups/
+# models and logs
+/models/
+/logs/
+# build output
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+node_modules/
+dist/
+playwright-report/
+test-results/
+# agents
+.claude/worktrees/
+.claude/settings.local.json
+.claude/agent-memory-local/
