@@ -389,8 +389,13 @@ def test_a_refused_request_drops_the_question(client: TestClient, path: str, bod
     assert asked["status"] == "confirm" and calls() == []
 
 
-async def test_a_request_refused_for_room_drops_the_question(tmp_path: Path) -> None:
+async def test_a_request_refused_for_room_drops_the_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     refused: list[auth.Session] = []
+
+    async def somebody(token: str | None) -> auth.Session:
+        return auth.Session("s", None)
+
+    monkeypatch.setattr(auth, "authenticate", somebody)
 
     async def refuse(session: auth.Session) -> None:
         refused.append(session)

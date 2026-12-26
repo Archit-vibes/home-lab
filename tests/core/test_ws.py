@@ -240,6 +240,7 @@ def test_a_command_is_not_lost_when_the_socket_drops(client: TestClient) -> None
     with connect(client) as socket:
         socket.send_json({"type": "text", "id": "c1", "text": "note kept"})
         socket.send_json({"type": "ping"})
+        socket.receive_json()  # the pong or the result: either way the command has been taken
     import time
 
     for _ in range(100):
@@ -260,7 +261,7 @@ async def test_a_header_and_its_frame_are_never_split(client: TestClient) -> Non
         await asyncio.sleep(0)
         sent.append(data.decode())
 
-    socket = SimpleNamespace(app=client.app, cookies={}, send_json=send_json, send_bytes=send_bytes)
+    socket = SimpleNamespace(app=client.app, cookies=dict(client.cookies), send_json=send_json, send_bytes=send_bytes)
     connection = ws._Connection(socket, auth.Session("s", None))  # type: ignore[arg-type]
     await asyncio.gather(*(connection._send({"id": name}, name.encode()) for name in "abc"))
     assert sent == ["a", "a", "b", "b", "c", "c"]

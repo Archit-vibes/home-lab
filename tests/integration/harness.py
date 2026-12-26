@@ -23,13 +23,17 @@ import yaml
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, connect
 
+from core.auth import pin
+from core.auth.sessions import COOKIE
 from core.config import ROOT
+from core.db.migrate import MigrationError
 
 LAB = Path(__file__).resolve().parent / "lab"
 # On Windows the venv's python.exe only starts the real one and passes on its exit. Starting that directly, as
 # `multiprocessing` does, means the process killed and waited for is the one holding the database.
 PYTHON: str = getattr(sys, "_base_executable", sys.executable) if os.name == "nt" else sys.executable
 WAIT = 30.0  # only how long a failing test takes; nothing waits this long when it passes
+PIN = "246810"
 
 
 def wait_until(condition: Callable[[], object], what: str) -> None:
@@ -114,15 +118,18 @@ class Server:
     # The process
 
     def start(self) -> Server:
+        self._set_pin()
         self._launch([PYTHON, "-m", "tests.integration.serve"])
         assert self._process is not None and self._process.stdout is not None
         line = self._process.stdout.readline().strip()  # empty when the process ended instead
         assert line, f"the server did not start:\n{self.log()}"
         self._listen_on(int(line))
+        self.sign_in()
         return self
 
     def start_entry_point(self) -> Server:
         """The command of the Dockerfile: shipped skills and personalities, and a port chosen beforehand."""
+        self._set_pin()
         for _ in range(5):  # another program may take the free port first
             with socket.socket() as probe:
                 probe.bind(("127.0.0.1", 0))
@@ -137,9 +144,31 @@ class Server:
             self._listen_on(port)
             wait_until(partial(self._ended_or_answers, version), "the server answered or ended")
             if not self._ended():
+                self.sign_in()
                 return self
             self._forget()
         raise AssertionError(f"the server did not start:\n{self.log()}")
+
+    # Unlocking, as a person does: a PIN set the way `set_pin` sets it, then `POST /api/auth/pin`
+
+    def _set_pin(self) -> None:
+        """Once per data folder: setting it again would end the sessions a restart is meant to keep."""
+        with suppress(sqlite3.Error, MigrationError, OSError):  # a test may have made the database unusable
+            database = self.data_dir / "jarvis.db"
+            if database.exists():
+                with closing(sqlite3.connect(database, timeout=WAIT)) as connection:
+                    if connection.execute("SELECT 1 FROM settings WHERE key = ?", (pin.PIN_KEY,)).fetchone():
+                        return
+            pin.store(self.data_dir, PIN, 6)
+
+    def sign_in(self) -> None:
+        """A server that cannot unlock (not ready, say) is left signed out, for the test to see."""
+        with suppress(httpx.TransportError):
+            self.http.post("/api/auth/pin", json={"pin": PIN})
+
+    def anonymous(self) -> httpx.Client:
+        """A client with no session, for what must be refused. The caller closes it."""
+        return httpx.Client(base_url=self.origin, headers={"Origin": self.origin}, timeout=WAIT, trust_env=False)
 
     def _ended(self) -> bool:
         return self._process is None or self._process.poll() is not None
@@ -228,8 +257,11 @@ class Server:
         assert self._http is not None
         return self._http
 
-    def socket(self, *, origin: str | None = "", headers: dict[str, str] | None = None) -> Socket:
-        """Closed with the server at the latest. `origin=None` sends none."""
+    def socket(self, *, origin: str | None = "", headers: dict[str, str] | None = None, session: bool = True) -> Socket:
+        """Closed with the server at the latest. `origin=None` sends none; `session=False` sends no cookie."""
+        token = self.http.cookies.get(COOKIE) if session else None
+        if token:
+            headers = {"Cookie": f"{COOKIE}={token}", **(headers or {})}
         connecting = connect(
             f"ws://127.0.0.1:{self.port}/api/ws",
             origin=self.origin if origin == "" else origin,  # type: ignore[arg-type]
@@ -293,6 +325,8 @@ class Server:
         self._sockets.close()
         assert self.http.get("/api/health").status_code == 200
         assert self.say("what time is it")["status"] == "ok"  # also cancels an open question
+        # The session is extended after the reply has gone; a request that follows is served after that write.
+        assert self.http.get("/api/personalities").status_code == 200
         with closing(sqlite3.connect(self.data_dir / "jarvis.db", timeout=WAIT)) as database, database:
             database.execute("BEGIN IMMEDIATE")
             for name, rows in tables.items():
