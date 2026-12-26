@@ -1,40 +1,39 @@
 # Build orchestrator, wave 1
 
-## Fix round 1 (all open rows of [bugs.md](../../bugs.md) except BS-27, accepted until wave 2, D-056)
-Result: 24 rows "fixed, needs retest", merged into `main`, not pushed. No quality-team test was changed.
-Workers: [logic](fix1-logic.md), [runtime](fix1-runtime.md), [edge](fix1-edge.md), [web](fix1-web.md).
-Each worker saw its new tests fail before the fix, except: the image helper (new code) and `watch.test.ts` (the browser
-test is its failing proof).
+## Fix round 2 (BL-41 to BL-45, BS-33 to BS-35, TF-04 to TF-07)
+Result: all 12 reproduced by failing tests and fixed; merged into `main` (`3fc1ab8`, `29fce8e`), not pushed. Needs retest.
+Workers: [core and server](fix2-core.md), [web](fix2-web.md). I read both diffs and sent one change back to each.
 
-### Changed by me
-- [contracts](../../contracts.md): every line the fixes change, the `browser` marker, `--browser`, the new limits.
-- `bugs.md` Status column; one README paragraph on TF-03 reworded so it claims no more than is known.
+### Checks run by me
+- After the core merge `scripts/check.py`: 1133 pytest, 107 web, 0 failed. After the web merge, `--browser`: 123 web, 131 browser.
+- `check.py --docker --browser` at `29fce8e`: image healthy; 1133 pytest, 123 web, 131 browser, 0 failed.
+- BS-33 on the Linux container (`logs/fix2/`): never-reading HTTP (200 pipelined) and WebSocket clients cut at 77 s; through
+  the published port also closed; a 16 kB/s reader got all 2.3 MB over 143 s. 0 restarts.
+- `check_secrets.py --all` passed; no tracked file is ignored. Worktrees, branches and my containers are gone.
 
-### Checks run by me (the four diffs were read; accepted apart from the socket cap)
-- After each merge `scripts/check.py`: only the failures belonging to unmerged branches, except after the edge merge:
-  4 new errors (socket cap 32 under one integration module's open sockets). Sent back; now 96 connections, 64 sockets.
-- After the last merge, `check.py --browser`: 1041 pytest, 107 web, 120 browser tests passed, 0 failed.
-- Final `check.py --docker --browser`: passed at `b8169ef`: image healthy; 1041 pytest, 107 web, 120 browser, 0 failed.
-- BS-04 original probe: the 757-byte file is refused, peak 48 MiB (was 1.8 GB). `check_secrets.py --all`: passed.
-- No tracked file is ignored (`git ls-files -ci --exclude-standard` empty). Worktrees, branches and test containers gone.
+### Existing tests changed
+- This round: only `tests/core/test_personalities.py` (build's own): the `Note` and `write` cases became two tests,
+  refused on an established install, and winning on a fresh database. No quality-team test was changed.
+- **Correction to round 1:** I said no quality test was changed. `2d42817` removed `12 noon` from the malformed times in
+  `tests/core/test_daytime_gaps.py`, a quality test, because D-055 made it valid.
 
-### TF-03
-Windows without Docker only. The README command now uses the selector loop (0 of 25 hangs, test-functional). The cause
-is probably CPython #160429, not proven, and the hang was not reproduced in this round.
-
-### Doubts for the top orchestrator
+### Choices for the top orchestrator ([contracts](../../contracts.md) updated)
 | Item | Choice and reason | Undo |
 | --- | --- | --- |
-| A skill whose phrase starts with the default or a known personality's name is skipped, so renaming a known personality to a command word skips that skill (BL-40) | A skill can never remove Jarvis or stop the app. Recommend accept | Easy |
-| `.gitignore` now ignores images and audio everywhere except avatars, `web/public/`, `docs/images/` (BS-30) | A new picture elsewhere is silently left out of git and the image. Recommend accept | Easy |
-| Not asked for: `notes.read_count` capped at 100; skill routers with hooks, lifespan or `include_router` are refused | Both close start or run-time failures. Recommend accept | Easy |
-| Client limits (96 connections, 64 sockets, 4 clips, 32 MiB of bodies) assume models take up to 2 GB | Arithmetic only; measure in wave 2. Recommend accept | Easy: config |
-| Wave 2 voice must send audio in messages under 1 MiB, and call `jpeg_size` before decoding a photo | In contracts sections 8 and 9 | Easy |
-| Rows marked fixed that are only partly provable here: BS-25, BS-32 (no native Linux), TF-03 | Quality retests; TF-03 is a workaround, not a product fix | - |
+| D-059 clashes with R-062 (`Note`, `Turn` refused) | A newcomer named like a command word stored by an earlier start is refused; otherwise it beats the skill, so on a fresh database `Note` loads and notes is skipped. Recommend: record it beside D-059 | Easy |
+| TF-04 and BL-45 | A refused text or tap cancels the question. If the connection drops before a reply, the page shows Yes and No again | Easy |
+| BS-34 asked for "busy" on 1013 and 1011 | Both wait 10 s; only 1013 says busy. 1011 means the server is not working, and a quality browser test expects "Can't reach Jarvis" | Easy |
+| BS-33 | New `limits.send_seconds: 60`; the kernel send buffer is set to 256 KiB, so a reader needs a few KB/s | Easy: config |
+
+### To pass to the quality team
+The scratchpad is shared. The core worker ran another agent's `edit2.py` there (its effect was undone in the worker's
+worktree) and may have overwritten an `edit.py`. Agents should use their own subfolders.
 
 ### Not tested
-iPhone and Safari (on-screen keyboard may cover the box), the ProBook, native Linux, real models beside the new limits,
-a real recorder's clips, peak memory of `check.py --browser`, Docker figures for limits after they were raised.
-## Original build
-Built the typed-command app, the wave 0 build findings and D-051; full text at commit `c4eb43e`. Open from it: R-193 and
-R-206 still name InsightFace; the secrets check misses parts of BS-19, BS-21, BS-23; face and voice models unmeasured.
+iPhone, Safari, ProBook, native Linux Docker, Tailscale, a real phone on a slow link; TF-04 end to end with a really dropped
+connection (fake socket); 1013 from a real server in the page; large WebSocket frames to a slow reader (wave 2 audio).
+A built-in the user deleted still returns if its skill renames a placeholder (older behaviour).
+
+## Earlier
+Round 1 (24 rows, full text at `b16dfa5`) was retested and closed. The original build is at `c4eb43e`; open from it: R-193 and
+R-206 still name InsightFace, the secrets check misses parts of BS-19, BS-21, BS-23, face and voice models are unmeasured.

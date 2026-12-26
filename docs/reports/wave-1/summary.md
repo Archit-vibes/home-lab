@@ -19,6 +19,15 @@ Fix round 1:
 - For a decision: skill-skipping name rule, wider `.gitignore`, assumed memory for models. See the build report.
 - Not tested: iPhone, ProBook, native Linux, real models beside the new limits.
 
+Fix round 2:
+
+- BL-41 to BL-45, BS-33 to BS-35 and TF-04 to TF-07 fixed and merged, not pushed; they need retest.
+- Merged `main`: 1133 pytest, 123 web and 131 browser tests, 0 failed; Docker image built and healthy; the send limit
+  also seen working on the Linux container.
+- For a decision: D-059 against R-062, and "busy" only on close 1013. See the build report.
+- Correction to round 1: one quality test was changed (`test_daytime_gaps.py`, D-055).
+- Not tested: iPhone, ProBook, native Linux, Tailscale, a real slow phone.
+
 ## Quality
 
 - Fix round 1 retested: all 23 rows marked for retest are closed. New: 1 medium (TF-05) and 10 low, being fixed in round 2.

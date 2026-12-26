@@ -38,3 +38,11 @@ wave,task,agent,start,end,minutes
 1,fix1-retest-accuracy,accuracy,2026-12-26T23:37:46+05:30,2026-12-26T23:38:57+05:30,1.2
 1,fix1-retest-orchestrate,quality-orchestrator,2026-12-26T23:12:02+05:30,2026-12-26T23:38:57+05:30,26.9
 1,waiting-for-archit,archit,2026-12-26T23:38:58+05:30,2026-12-27T02:34:05+05:30,175.1
+1,fix2-web,fix2-web,2026-12-27T02:36:54+05:30,2026-12-27T02:52:49+05:30,15.9
+1,fix1-retest2-accuracy,fix1rt2-acc-1,2026-12-27T02:36:02+05:30,2026-12-27T03:00:25+05:30,24.4
+1,fix2-core,fix2-core,2026-12-27T02:36:54+05:30,2026-12-27T03:03:46+05:30,26.9
+1,fix1-retest2-integration,test-integration,2026-12-27T02:36:02+05:30,2026-12-27T03:04:10+05:30,28.1
+1,fix1-retest2-orchestrate,quality-orchestrator,2026-12-27T02:34:41+05:30,2026-12-27T03:05:15+05:30,30.6
+1,fix2-core-r2,fix2-core,2026-12-27T03:05:06+05:30,2026-12-27T03:08:31+05:30,3.4
+1,fix2-web-r2,fix2-web,2026-12-27T03:05:05+05:30,2026-12-27T03:08:35+05:30,3.5
+1,fix2-orchestrate,build-orchestrator,2026-12-27T02:36:27+05:30,2026-12-27T03:21:38+05:30,45.2
