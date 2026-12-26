@@ -32,9 +32,12 @@ WORKDIR /app
 COPY --from=deps /venv /venv
 COPY core/ core/
 COPY config/ config/
+COPY skills/ skills/
+COPY personalities/ personalities/
+COPY integrations/ integrations/
 COPY --from=web /web/dist web/dist
 ARG JARVIS_VERSION=dev
 ENV JARVIS_VERSION=$JARVIS_VERSION
 USER jarvis
 EXPOSE 8000
-CMD ["uvicorn", "core.main:build_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["uvicorn", "core.main:build_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]

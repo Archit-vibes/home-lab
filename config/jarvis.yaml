@@ -14,7 +14,7 @@ face: {cutoff: 0.5, min_photos: 5, max_photos: 10}
 voice_enrol: {min_clips: 10, max_clips: 20}
 backup: {hour: 3, keep: 14}
 stats: {interval_seconds: 5}
-skills: # free section, one mapping per skill; core does not read it
+skills: # free section, one mapping per skill; core does not read it and its default is empty
   notes: {read_count: 5}
   calendar: {calendar_id: primary, event_minutes: 60}
   mail: {max_listed: 5}

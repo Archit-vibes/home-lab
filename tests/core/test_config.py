@@ -15,12 +15,16 @@ def write(tmp_path: Path, text: str) -> dict[str, str]:
 
 def test_shipped_file_lists_every_key_with_its_default() -> None:
     shipped = yaml.safe_load((ROOT / "config" / "jarvis.yaml").read_text(encoding="utf-8"))
-    assert shipped == Config().model_dump()
+    skills = shipped.pop("skills")
+    # `skills` is the free section: core's default is empty, so it names no feature and each skill has its own.
+    assert Config().skills == {}
+    assert shipped == Config().model_dump(exclude={"skills"})
+    assert Config.model_validate({"skills": skills}).skills == skills
 
 
 def test_defaults_without_environment() -> None:
     settings = load_settings({})
-    assert settings.config == Config()
+    assert settings.config.model_dump(exclude={"skills"}) == Config().model_dump(exclude={"skills"})
     assert settings.data_dir == ROOT / "data"
     assert settings.web_dir == ROOT / "web" / "dist"
     assert settings.site_origins == DEFAULT_ORIGINS
@@ -93,3 +97,68 @@ def test_env_example_has_exactly_the_four_names() -> None:
         "JARVIS_GOOGLE_CLIENT_SECRET=",
         "JARVIS_HA_TOKEN=",
     ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "pin: {min_digits: 5}",
+        "pin: {max_attempts: 0}",
+        "pin: {max_attempts: 11}",
+        "pin: {lock_minutes: 0}",
+        "session: {idle_minutes: 0}",
+        "limits: {text_chars: -1}",
+        "limits: {clip_bytes: 0}",
+        "match: {cutoff: 101}",
+        "match: {margin: -1}",
+        "match: {cutoff: 50}",
+        "confirm: {expires_seconds: 0}",
+        "outbound_timeout_s: 0",
+        "outbound_timeout_s: .inf",
+        "personalities: {name_similarity: 0}",
+        "stt: {cpu_threads: 0}",
+        "voice_check: {cutoff: 1.5}",
+        "voice_check: {confirm_min_seconds: 0}",
+        "face: {cutoff: 0}",
+        "voice_enrol: {min_clips: 0}",
+        "backup: {keep: 0}",
+        "stats: {interval_seconds: 0}",
+    ],
+)
+def test_out_of_bounds_values_fail(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValidationError):
+        load_settings(write(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ("HTTPS://Jarvis.Test:443/", "https://jarvis.test"),
+        ("http://localhost:80", "http://localhost"),
+        ("https://jarvis.test:8443", "https://jarvis.test:8443"),
+        ("http://[::1]:8000", "http://[::1]:8000"),
+    ],
+)
+def test_origins_are_written_as_a_browser_sends_them(given: str, kept: str) -> None:
+    assert load_settings({"JARVIS_SITE_ORIGIN": given}).site_origins == (kept,)
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "*",
+        "https://*.jarvis.test",
+        "https://user@jarvis.test",
+        "https://jarvis.test?x=1",
+        "https://jarvis.test#x",
+        "https://jarvis.test//",
+        "https://jarvis.test:",
+        "https://jarvis.test:0",
+        "https://jarvis.test:99999",
+        "https://jarvis test",
+        "https://:443",
+    ],
+)
+def test_origins_with_more_than_host_and_port_fail(origin: str) -> None:
+    with pytest.raises(ValueError, match="JARVIS_SITE_ORIGIN"):
+        load_settings({"JARVIS_SITE_ORIGIN": origin})

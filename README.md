@@ -1,7 +1,8 @@
 # Jarvis
 
 A voice-operated website for one person: fixed commands, no LLM, CPU only, in Docker. Design: `docs/design.md`.
-State: skeleton only (health check and an empty page).
+State: wave 1. Typed commands work for notes, time and date. No voice and no unlock yet, so the app serves this
+machine only (`127.0.0.1`) and refuses to start for any other site origin.
 
 ## Setup
 
@@ -21,13 +22,25 @@ The speech packages are installed only in the Docker image.
 
 ```sh
 npm run build --prefix web
-uvicorn core.main:build_app --factory                       # http://127.0.0.1:8000
+uvicorn core.main:build_app --factory --no-access-log       # http://127.0.0.1:8000
 # or in Docker
 JARVIS_VERSION=$(git rev-parse --short HEAD) docker compose up -d --build
 ```
 
+Docker Engine 28 or later is needed: older ones let LAN hosts reach ports published on 127.0.0.1. Compose mounts
+`config/`, `skills/` and `personalities/` read-only, so a change there needs only `docker compose restart`.
+
 Settings are in `config/jarvis.yaml`; secrets go in `.env`, which is never committed. `npm run dev --prefix web`
 serves the page with live reload and passes `/api` to port 8000.
+
+## Skills and personalities
+
+A skill is a folder in `skills/` with `skill.yaml`, `handler.py` and, if it needs them, `routes.py`, `migrations/`
+and `tests/` (docs/contracts.md section 4). A personality is a folder in `personalities/` with `personality.yaml` and
+`avatar.png` (section 10). Both are read at start; a broken one is skipped and logged by folder name.
+
+The log never holds exception messages: it shows the error type and `file:line`. In a `cron` event, weekdays are
+safest by name (`mon`), because APScheduler counts them from Monday, not Sunday.
 
 ## Check
 

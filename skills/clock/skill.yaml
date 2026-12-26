@@ -1,0 +1,6 @@
+name: clock
+actions:
+  time:
+    phrases: ["what time is it"]
+  date:
+    phrases: ["what's the date"]
