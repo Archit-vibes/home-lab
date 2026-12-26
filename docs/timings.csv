@@ -9,3 +9,8 @@ wave,task,agent,start,end,minutes
 0,skeleton,build-agent-skeleton,2026-12-26T20:20:22+05:30,2026-12-26T20:37:13+05:30,16.9
 0,skeleton-fixes,build-agent-skeleton,2026-12-26T20:38:09+05:30,2026-12-26T20:38:51+05:30,0.7
 0,build-part,build-orchestrator,2026-12-26T20:09:13+05:30,2026-12-26T20:41:55+05:30,32.7
+0,quality-pass,accuracy,2026-12-26T20:45:42+05:30,2026-12-26T20:49:13+05:30,3.5
+0,quality-pass,bug-logic,2026-12-26T20:45:42+05:30,2026-12-26T20:51:36+05:30,5.9
+1,web,build-web,2026-12-26T20:48:23+05:30,2026-12-26T20:51:59+05:30,3.6
+0,quality-pass,bug-security,2026-12-26T20:45:42+05:30,2026-12-26T20:55:44+05:30,10.0
+0,quality-pass,quality-orchestrator,2026-12-26T20:45:05+05:30,2026-12-26T21:02:57+05:30,17.9
