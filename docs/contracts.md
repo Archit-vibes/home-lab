@@ -1,0 +1,481 @@
+# Jarvis contracts
+
+Owner: build orchestrator. Ask before changing anything here. `R-nnn` beside a heading are the requirements that constrain it.
+Python signatures are the contract; bodies are the builder's choice. Times stored or sent are UTC ISO 8601 ending in `Z`.
+
+**Open, sent up:** the face library (D-035). InsightFace models are licensed for non-commercial research only
+([research](research/wave-0.md)). Recommended: OpenCV YuNet + SFace. Nothing below depends on the choice except `face.cutoff`.
+
+## 1. Layout and owners
+R-004 R-005 R-006 R-007 R-010 R-107 R-193
+
+```text
+core/            Python package: app.py main.py config.py context.py pipeline.py ws.py text.py
+  db/ skills/ matcher/ personalities/        wave 1 "core" agent
+  auth/          session check, PIN, face, voice profiles
+  voice/         clips, speech to text, voice check run, synthesis, audio cache
+  dashboard/     command editor API, history, stats, backup
+integrations/    google/ homeassistant/      shared clients used by skills
+skills/<name>/   skill.yaml handler.py [routes.py] [migrations/] tests/
+personalities/<id>/  personality.yaml avatar.png [*.txt]
+web/             React + Vite (section 12)
+config/jarvis.yaml   the one config file
+tests/<area>/    tests for core areas; tests/fakes/ holds every fake
+scripts/         checks, timing, deploy
+Dockerfile compose.yaml compose.test.yaml .env.example pyproject.toml requirements.lock
+```
+
+`core/` never imports `skills` or `integrations` and never names a feature. Skills may import `core.context`,
+`core.skills.api`, `core.text` and `integrations`, never another skill.
+
+| Wave 2 agent | Owns (nothing else) |
+| --- | --- |
+| dashboard (phase 2) | `core/dashboard/`, `tests/dashboard/`, `web/src/screens/{editor,history}/`, `web/src/panels/{stats,history}/`, `web/public/` |
+| voice (phase 3) | `core/voice/`, `tests/voice/`, `web/src/audio/`, `web/src/panels/mic/` |
+| unlock (phase 4) | `core/auth/`, `tests/auth/`, `web/src/screens/{unlock,setup}/` |
+| google (phase 5) | `integrations/google/`, `skills/calendar/`, `skills/mail/`, `tests/google/` |
+| smart home (phase 6) | `integrations/homeassistant/`, `skills/smarthome/`, `tests/smarthome/`, `web/src/screens/devices/`, `web/src/panels/devices/` |
+
+Wave 1 creates `core/auth`, `core/voice` and `core/dashboard` with the stubs and empty routers named below, so wave 2
+never edits a shared file. Shared files (the rest of `core/`, `config/`, root files, `web/src` outside the folders above)
+and new dependencies are changed by request to the build orchestrator.
+
+## 2. Settings, config file, `.env`
+R-014 R-027 R-074 R-085 R-087 R-128 R-132 R-153 R-162 R-200
+
+```python
+# core/config.py
+def load_settings(env: Mapping[str, str] | None = None) -> Settings   # fails at start on an unknown or wrong-typed key
+class Settings:
+    config: Config          # pydantic model of config/jarvis.yaml, extra="forbid" except under `skills`
+    data_dir: Path          # JARVIS_DATA_DIR, /data in the image
+    skills_dir: Path; personalities_dir: Path; web_dir: Path
+    site_origins: tuple[str, ...]
+    def secret(self, name: str) -> str | None
+```
+
+`config/jarvis.yaml`, every key with its default:
+
+```yaml
+timezone: Asia/Kolkata
+session: {idle_minutes: 20, ask_face_on_reload: false}
+pin: {min_digits: 6, max_attempts: 5, lock_minutes: 15}
+limits: {text_chars: 2000, phrase_chars: 200, clip_seconds: 30, clip_bytes: 5242880, image_bytes: 2097152}
+match: {cutoff: 85, margin: 5, suggest_cutoff: 60}
+confirm: {expires_seconds: 60}
+outbound_timeout_s: 10
+personalities: {default: jarvis, name_similarity: 75}
+models_dir: /models
+stt: {model: base, compute_type: int8, cpu_threads: 4, beam_size: 1, language: en}
+voice_check: {cutoff: 0.75, confirm_min_seconds: 1.0, timeout_s: 5}   # cutoffs are provisional until R-084
+face: {cutoff: 0.5, min_photos: 5, max_photos: 10}
+voice_enrol: {min_clips: 10, max_clips: 20}
+backup: {hour: 3, keep: 14}
+stats: {interval_seconds: 5}
+skills:                       # free section, one mapping per skill; core does not read it
+  notes: {read_count: 5}
+  calendar: {calendar_id: primary, event_minutes: 60}
+  mail: {max_listed: 5}
+  smarthome: {url: "http://homeassistant:8123"}
+```
+
+`.env` holds only these. `.env.example` lists the names with empty values:
+`JARVIS_SITE_ORIGIN` (comma-separated; empty means `http://127.0.0.1:8000,http://localhost:8000`),
+`JARVIS_GOOGLE_CLIENT_ID`, `JARVIS_GOOGLE_CLIENT_SECRET`, `JARVIS_HA_TOKEN`.
+
+Set by the image or a test compose file only, never in `.env`: `JARVIS_DATA_DIR`, `JARVIS_CONFIG`, `JARVIS_VERSION`,
+`JARVIS_GOOGLE_BASE_URL` (mock Google; only `compose.test.yaml`; when set it is logged at start and `test_services` is
+true in `/api/auth/status`; D-041). No setting or variable selects a fake model.
+
+## 3. Database
+R-010 R-011 R-020 R-023 R-135 R-138 R-197
+
+One file, `<data_dir>/jarvis.db`, WAL, `busy_timeout` 5000, foreign keys on. One `aiosqlite` connection behind one
+`asyncio.Lock`, so writes never collide. Values are always bound as parameters.
+
+```python
+class Database:
+    async def execute(self, sql: str, params: Sequence = ()) -> int          # lastrowid; commits
+    async def fetch_all(self, sql: str, params: Sequence = ()) -> list[Row]  # Row indexes by column name
+    async def fetch_one(self, sql: str, params: Sequence = ()) -> Row | None
+    def transaction(self) -> AsyncContextManager[Transaction]                # same three methods
+```
+
+**Migrations:** `core/db/migrations/NNNN_text.sql` and `skills/<name>/migrations/NNNN_text.sql`, applied in number order at
+start, each in one transaction, recorded in `schema_migrations(owner TEXT, version INTEGER, applied_at TEXT,
+PRIMARY KEY(owner, version))` (`owner` is `core` or the skill name). A shipped file is never edited. A skill creates and
+alters only its own tables. If the database holds a version that an installed owner's code does not have, that owner fails:
+core refuses to start, a skill is skipped. A removed skill's tables stay.
+
+**Rollback (R-197):** `deploy.sh` backs up and records `schema_migrations` before updating. If the health check fails it
+checks out the old version and, if the recorded rows changed, restores that backup before starting it.
+
+| Table | Columns |
+| --- | --- |
+| `commands` | `id` INTEGER PK, `phrase` TEXT, `phrase_key` TEXT (normalised; unique among rows not deleted), `skill` TEXT, `action` TEXT, `args` TEXT JSON `'{}'`, `enabled` INTEGER 1, `seed_key` TEXT UNIQUE NULL (`skill.action:original phrase_key`), `deleted` INTEGER 0 |
+| `profiles` | `id` INTEGER PK, `kind` TEXT `face`\|`voice`, `embedding` BLOB (float32 little-endian), `model` TEXT, `source` TEXT `phone`\|`laptop`\|NULL, `created_at` |
+| `sessions` | `id` TEXT PK (SHA-256 of the cookie token), `device` TEXT, `created_at`, `expires_at` |
+| `history` | `id` INTEGER PK, `heard_text` TEXT NULL, `action` TEXT NULL (`notes.add`), `result` TEXT, `status` TEXT (section 7), `source` TEXT `typed`\|`voice`\|`event`, `created_at` |
+| `settings` | `key` TEXT PK, `value` TEXT. Keys: `active_personality`, `known_personalities`, `pin_hash`, `pin_failed`, `pin_locked_until` |
+
+Built-in phrases are inserted only when their `seed_key` is absent. Editing keeps `seed_key`; deleting a built-in sets
+`deleted=1` (other rows are removed).
+
+## 4. Skills
+R-004 R-008 R-009 R-012 R-013 R-022 R-041 R-048 R-096 R-115 R-152
+
+```yaml
+# skills/notes/skill.yaml
+name: notes                       # equals the folder name, ^[a-z][a-z0-9_]*$
+requires: {env: [], config: []}   # optional; env names from .env, keys under skills.<name>
+actions:
+  add:                            # a function of the same name in handler.py
+    params: [text]                # default []; every phrase has exactly these placeholders, once each
+    phrases: ["note {text}", "write down {text}"]
+    confirm: false                # default false
+    private: false                # default false
+events:                           # default []
+  - {name: tick, every_seconds: 30}     # or {name: brief, cron: "0 8 * * *"} (config time zone)
+```
+
+Placeholders and the Python type passed: `text`, `name`, `event` are `str`; `day` is `datetime.date`; `time` is
+`datetime.time`. A phrase needs at least one fixed word, and two placeholders need a fixed word between them.
+
+```python
+# core/skills/api.py
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    summary: str | None = None    # what history keeps for a private action
+    fixed: bool = False           # a set line: its audio may be cached on disk
+@dataclass(frozen=True)
+class Confirmation:
+    question: str
+    args: dict[str, Any]          # replaces the action's arguments on "yes"
+class SkillError(Exception):
+    def __init__(self, message: str, summary: str | None = None)   # message is shown and spoken as is
+
+# skills/<name>/handler.py
+async def add(ctx: Context, text: str) -> str | Reply
+async def confirm_add(ctx: Context, text: str) -> str | Confirmation   # optional; default "Are you sure?"
+async def tick(ctx: Context) -> str | Reply | None                     # an event
+async def fixed_lines(ctx: Context) -> list[str]                       # optional; audio made ahead of time
+```
+
+- **Errors:** raise `SkillError` for a plain-words failure (validation in `confirm_<action>` too: nothing is then pending).
+  Any other exception becomes "Something went wrong with the <skill> skill." and status `error`.
+- **Private (D-006):** for `private: true`, history stores the phrase template as `heard_text` and `summary` (or
+  `"(private)"`) as `result`, including failures and confirmations. Its audio is never written to disk.
+- **Not set up:** a missing `requires` entry keeps the skill loaded; its actions answer "<skill> is not set up yet:
+  <names> missing." with status `error`.
+- **Broken or removed:** a folder with bad YAML, a missing function, a failed import, a failed migration or a duplicate
+  built-in phrase is skipped and logged by folder name. Its `commands` rows stay, run nothing and show as unavailable.
+- **Events:** APScheduler `AsyncIOScheduler`. A returned text or a failure is written to history (`source=event`);
+  nothing is pushed to the page (D-024).
+- **Routes:** `routes.py` may export `router: fastapi.APIRouter`; core mounts it at `/api/skills/<name>`. The session and
+  origin checks always apply. Handlers get the context with `ctx: Context = Depends(skill_context)` from
+  `core.skills.api`. Errors are `SkillError` (400).
+- Modules are imported as `jarvis_skills.<name>.<module>` from `settings.skills_dir`, so tests can point it elsewhere.
+
+Starter skills and actions: `notes` (`add` `read_latest` `read_recent`), `clock` (`time` `date`), `calendar` (`today`
+`tomorrow` `add`, all private, `add` confirms), `mail` (`unread`, private), `smarthome` (`turn_on` `turn_off` `status`),
+`server` (`status`), `chat` (`how_are_you` `monologue`).
+
+## 5. Handler context
+R-009 R-027 R-048 R-128 R-129 R-151
+
+```python
+# core/context.py
+@dataclass(frozen=True)
+class Context:
+    db: Database
+    config: Mapping[str, Any]        # this skill's section of `skills`
+    settings: Settings               # secret() is used only for names in requires.env
+    clock: Clock                     # now() -> aware datetime in config.timezone; utcnow()
+    http: HttpClient
+    log: SafeLogger
+    personality: Personality         # the one answering
+class HttpClient:                    # one shared httpx.AsyncClient, no redirects, no retries
+    async def request(self, method: str, url: str, **httpx_kwargs) -> httpx.Response
+    # whole call limited to outbound_timeout_s; raises ServiceTimeout or ServiceOffline (both ServiceError)
+class SafeLogger:
+    def info|warning|error(self, event: str, **fields) -> None
+    def exception(self, event: str, exc: BaseException, **fields) -> None
+```
+
+`SafeLogger` writes one line per call. `event` is a constant in code. Numbers, booleans and None are written; a string is
+written only for the keys `skill action folder personality status code error_type` and only if it matches
+`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`, else `<redacted>`. `exception` writes the type and `file:line` frames, never the message.
+Nothing else in the app logs through `print` or `logging` directly; third-party loggers are set to WARNING and the uvicorn
+access log is off.
+
+## 6. Names, matching and confirmation
+R-014 R-015 R-016 R-017 R-018 R-021 R-039 R-043 R-044 R-045 R-046 R-047 R-051 R-052 R-056 R-057 R-058 R-059 R-060 R-061 R-062 R-185 R-186 R-187 R-188 R-189 R-190 R-199
+
+**Normalising** (`core.text.normalize(s) -> str`): casefold, `’` to `'`, `what is` to `what's`, drop punctuation except `'`
+inside a word, collapse spaces. Used for fixed words and names only. Free text is cut from the original: typed input loses
+outer spaces; speech also loses one final full stop (D-017).
+
+**Wake name:** the input starts with a personality's `name` or `also_heard_as` entry, equal after normalising (no fuzzy
+match). The name and the punctuation after it are removed. Spoken input without one runs nothing and asks for a name
+(except yes or no to a pending question). Typed input without one goes to the active personality. A name switches and stays
+(voice: only after the voice check passes), also when the rest is unclear; a name alone replies with a greeting.
+
+**Matcher:**
+
+```python
+# core/matcher
+@dataclass(frozen=True)
+class Match:      skill: str; action: str; args: dict[str, Any]; phrase: str; score: float
+@dataclass(frozen=True)
+class Suggestion: phrase: str; score: float
+@dataclass(frozen=True)
+class BadArgs:    skill: str; action: str; phrase: str; message: str    # unclear or past day or time
+def match(text: str, now: datetime) -> Match | Suggestion | BadArgs | None
+def similar(phrase: str) -> str | None        # an existing phrase at or above match.cutoff, for the editor warning
+```
+
+The score (0-100, `rapidfuzz.fuzz.ratio`) compares a phrase's fixed words with the input words in the same places;
+placeholders take the rest. A fixed word of three letters or fewer must match exactly. All fixed words exact beats any
+fuzzy score; then more fixed words wins. `Match` needs score >= `cutoff` and a lead of `margin` over the best other action
+or arguments; otherwise `Suggestion` if >= `suggest_cutoff`, else None.
+
+**Day and time** (`core/matcher/daytime.py`), split at the last valid `on {day} at {time}`; `on` may be left out before
+`today` or `tomorrow`. Days: today, tomorrow, a weekday (next one; today only if the time is ahead), `5 March`, `March 5`
+(next occurrence). Times: `5 pm`, `5:30 pm`, `17:00`, `noon`, `midnight`, with `p.m.` and number words (`five thirty pm`).
+No am or pm asks for it; an impossible date or a past time is refused (D-015).
+
+**Pipeline** (`core/pipeline.py`), used by every input path:
+
+```python
+async def run_text(text: str, *, source: Literal["typed","voice"], session: Session,
+                   clip_seconds: float | None = None) -> CommandResult
+async def answer(confirm_id: str, yes: bool, *, session: Session) -> CommandResult    # the Yes and No buttons
+async def record_rejected(session: Session) -> CommandResult    # history: heard_text NULL, result "rejected" (D-007)
+```
+
+A command runs in its own task, so a dropped connection neither cancels nor repeats it.
+
+**Confirmation:** one per session, in memory only: `id` (random), skill, action, args, expires after
+`confirm.expires_seconds`. Input `yes` or `no` (name optional) answers it. Any other input cancels it and is handled
+normally. A spoken `yes` with `clip_seconds` under `voice_check.confirm_min_seconds` saves nothing, keeps it pending and
+asks for a tap or a longer answer (D-008). With nothing pending, `yes` says there is nothing to confirm.
+
+## 7. HTTP API
+R-068 R-069 R-074 R-075 R-079 R-108 R-109 R-132 R-170 R-191 R-192 R-194
+
+All under `/api`; JSON in and out unless stated. Everything else under `/` serves `web_dir`.
+
+**Checks**, in one ASGI middleware, so no route can forget them:
+- `Host` must be the host of an allowed origin, `127.0.0.1` or `localhost`; else 403.
+- Methods other than GET and HEAD, and the WebSocket handshake, need an `Origin` in `site_origins`; else 403 `bad_origin`.
+- Every `/api` path needs a session except the **exempt** list: `GET /api/health`, `GET /api/auth/status`,
+  `POST /api/auth/face`, `POST /api/auth/pin`. Static files are exempt. No session: 401 `locked`.
+- Bodies over their limit: 413. A route reads audio or image bytes from the raw body, never multipart (no temp files).
+
+Error body: `{"error": {"code": "locked", "message": "Unlock first."}}`. Codes: `bad_request` 400, `locked` and `no_match`
+401, `bad_origin` 403, `not_found` 404, `conflict` 409, `too_large` 413, `pin_locked` 429, `unavailable` 503.
+
+```python
+# core/auth (wave 1 stub: authenticate always returns a local session with no expiry, safe only on 127.0.0.1)
+class Session: id: str; expires_at: datetime | None
+async def authenticate(token: str | None) -> Session | None
+async def touch(session: Session) -> None      # restarts the idle time
+```
+
+Cookie `jarvis_session`: HttpOnly, SameSite=Strict, Path=/, Secure when the request's origin is https. The middleware calls
+`touch` after a POST, PUT, PATCH or DELETE that succeeded; the WebSocket calls it for text, confirm and accepted clips.
+GETs, pings and rejected clips never do (D-010). The session lives across reloads until it expires (D-039).
+
+`CommandResult`:
+
+```json
+{"status": "ok", "reply": "Noted.", "personality": "jarvis", "action": "notes.add",
+ "heard": "Jarvis, note buy milk", "suggestion": null, "confirm": null}
+```
+
+`status`: `ok`, `error`, `confirm`, `suggestion`, `unknown`, `cancelled`, `rejected`. `confirm` is
+`{"id": "…", "expires_at": "…Z"}`. History records each with the same status.
+
+| Route (S = session) | Request | 200 response |
+| --- | --- | --- |
+| `GET /api/health` | | `{"status":"ok","version":"<git sha or dev>"}`; 503 `{"status":"error","version":…}` unless the database reads and skills have loaded |
+| `GET /api/auth/status` | | `{"unlocked":true,"methods":["face","pin"],"test_services":false}` |
+| `POST /api/auth/pin` | `{"pin":"123456"}` | `{"unlocked":true}` + cookie; 401 `no_match`; 429 `pin_locked` |
+| `POST /api/auth/face` | body `image/jpeg` | the same; 401 `no_match` |
+| S `POST /api/auth/lock` | | `{"unlocked":false}` |
+| S `POST /api/command` | `{"text":"note x"}` | `CommandResult` |
+| S `POST /api/confirm` | `{"id":"…","answer":"yes"}` | `CommandResult`; 404 if expired or another session's |
+| S `GET /api/history?limit=50` | 1-200 | `{"items":[{"id":1,"heard_text":"…","action":null,"result":"…","status":"ok","source":"typed","created_at":"…Z"}]}` newest first |
+| S `GET /api/actions` | | `{"items":[{"skill":"notes","action":"add","params":["text"],"available":true,"reason":null}]}` |
+| S `GET /api/commands` | | `{"items":[{"id":1,"phrase":"note {text}","skill":"notes","action":"add","enabled":true,"builtin":true,"available":true}]}` |
+| S `POST /api/commands` | `{"phrase":"jot {text}","skill":"notes","action":"add"}` | `{"item":{…},"warning":null\|"Close to \"…\""}`; 400 invalid; 409 duplicate |
+| S `PATCH /api/commands/{id}` | `{"phrase":"…"}` and/or `{"enabled":false}` | same as POST |
+| S `DELETE /api/commands/{id}` | | `{"deleted":true}` |
+| S `GET /api/stats` | | `{"cpu_percent":12.5,"memory":{"used_bytes":1,"total_bytes":2},"disk":{"used_bytes":1,"total_bytes":2}}` host CPU and memory, disk of `data_dir` |
+| S `GET /api/personalities` | | `{"active":"jarvis","items":[{"id":"jarvis","name":"Jarvis","theme":"blue","voice_engine":"piper"}]}` |
+| S `PUT /api/personalities/active` | `{"id":"yuki"}` | `{"active":"yuki"}` |
+| S `GET /api/personalities/{id}/avatar` | | `image/png` |
+| S `POST /api/enroll` | `{"kind":"face"}` or `"voice"` | `{"id":"…","min":5,"max":10}` |
+| S `POST /api/enroll/{id}/sample` | body `image/jpeg` or audio; header `X-Source: phone\|laptop` | `{"count":1}`; 400 no face, two faces, unusable clip |
+| S `POST /api/enroll/{id}/finish` | | `{"saved":7}`; 400 below `min` (nothing saved). Replaces that kind's profiles |
+| S `DELETE /api/enroll/{id}` | | `{"deleted":true}` |
+| S `GET /api/enroll/voice/prompts` | | `{"prompts":["Jarvis, what time is it"],"saved":{"phone":0,"laptop":0}}` |
+
+Enrolment keeps only embeddings, in memory until `finish`; each sample's bytes are dropped once embedded. A first
+enrolment therefore needs a PIN session, and the PIN is set from the terminal: `python -m core.auth.set_pin` (typed at a
+prompt); `python -m core.auth.clear_lock` (D-009, D-012). The PIN hash is scrypt with a random salt.
+
+Smart home routes (skill router): `GET /api/skills/smarthome/devices` returns
+`{"items":[{"id":1,"name":"desk light","entity_id":"light.x","state":"on|off|offline"}]}`; `GET …/entities` returns
+`{"items":[{"entity_id":"light.x","friendly_name":"…"}]}`; `POST …/devices` `{"name","entity_id"}` (409 duplicate);
+`DELETE …/devices/{id}`. Its table: `devices(id INTEGER PK, name TEXT, name_key TEXT UNIQUE, home_assistant_id TEXT)`.
+
+## 8. WebSocket
+R-086 R-094 R-095 R-097 R-098 R-100 R-132 R-134 R-137 R-191
+
+`/api/ws`, checked like HTTP at the handshake (refused: close 4401 locked, 4403 origin). Text frames are JSON with `type`;
+audio is binary. `id` is chosen by the client (at most 64 characters) and echoed.
+
+| Client sends | |
+| --- | --- |
+| `{"type":"text","id":"c1","text":"…"}` | typed command |
+| `{"type":"clip.start","id":"c2","mime":"audio/mp4","source":"phone"}`, binary frames, `{"type":"clip.end","id":"c2"}` | spoken command; `mime` is `audio/webm` or `audio/mp4`, codec suffix allowed. One clip at a time |
+| `{"type":"clip.cancel","id":"c2"}` | drop it |
+| `{"type":"confirm","id":"c3","confirm_id":"…","answer":"no"}` | a tap on Yes or No |
+| `{"type":"ping"}` | every 25 s |
+
+| Server sends | |
+| --- | --- |
+| `{"type":"result","id":"c1", …CommandResult}` | always before any audio |
+| `{"type":"audio","id":"c1","seq":0,"filler":false,"mime":"audio/wav"}` then one binary frame | one per sentence, in order; `filler` is the "Let me check" line |
+| `{"type":"audio.end","id":"c1","ok":true}` | `ok:false`: synthesis failed, the text stands |
+| `{"type":"error","id":"c2","code":"too_large","message":"…"}` | `bad_request` or `too_large`; the socket stays open |
+| `{"type":"locked"}` then close 4401 | sent at `expires_at`; after it nothing else is sent |
+| `{"type":"pong"}` | |
+
+The page derives its states: listening while recording, thinking from `clip.end` to `result`, speaking while audio plays.
+The server checks the session again when a message arrives and before each send.
+
+```python
+# core/voice (wave 1 stub: clip messages answer error "bad_request", speak does nothing)
+class VoiceGateway:
+    async def clip(self, data: bytes, mime: str, session: Session) -> CommandResult
+    async def speak(self, result: CommandResult, send: SendAudio) -> None
+SendAudio = Callable[[int, bool, bytes], Awaitable[None]]     # seq, filler, wav
+```
+
+`core/ws.py` owns framing and limits. `clip` decodes in memory to 16 kHz mono, rejects over `clip_seconds`, runs the voice
+check and speech to text at the same time, and calls the pipeline only after the check passed. A check that fails, errors
+or passes `timeout_s` runs nothing ("Sorry, I only listen to Archit."); with no voice profile spoken commands run nothing.
+An empty or silent clip asks for a repeat. No transcript of a rejected clip is kept or sent.
+
+## 9. Model interfaces
+R-059 R-077 R-078 R-087 R-088 R-089 R-149 R-161 R-184 R-193
+
+```python
+# core/voice/interfaces.py, core/auth/interfaces.py
+Audio = np.ndarray                      # float32 mono 16 kHz
+class SpeechToText(Protocol):
+    def transcribe(self, audio: Audio, hints: list[str]) -> str            # hints: every installed name
+class SpeakerModel(Protocol):
+    model_id: str
+    def embed(self, audio: Audio) -> np.ndarray                            # L2-normalised
+class FaceModel(Protocol):
+    model_id: str
+    def embed(self, image: bytes) -> np.ndarray                            # L2-normalised; FaceError(0 or 2+ faces)
+class Synthesiser(Protocol):
+    def synthesize(self, text: str, voice: str, pitch: float) -> bytes     # WAV
+@dataclass(frozen=True)
+class Models: stt: SpeechToText; speaker: SpeakerModel; face: FaceModel; synth: Mapping[str, Synthesiser]  # "piper","kokoro"
+```
+
+`create_app(settings, models=None, clock=None)`: `core/main.py` always builds the real models; only tests pass fakes, which
+live in `tests/fakes/` and are not in the image. All methods block, so they are called only through one single-thread
+executor per model (speech to text and the voice check can overlap). Voice score is cosine against the mean of the stored
+voice embeddings; face score is the highest cosine against any stored face; pass at the config cutoff. Profiles whose
+`model` differs from `model_id` are ignored (enrol again). Model files live in `models_dir` (a volume), fetched by one
+command from pinned URLs and checked by SHA-256; after that, voice and unlock need no network. No audio or image is written
+to disk at any point.
+
+## 10. Personalities and audio cache
+R-047 R-048 R-049 R-050 R-053 R-054 R-060 R-062 R-064 R-096 R-097
+
+```yaml
+# personalities/yuki/personality.yaml   (folder name = id)
+name: Yuki                      # the wake phrase
+also_heard_as: []
+avatar: avatar.png              # in the folder, under 200 KB
+theme: pink                     # a word the web maps to colours
+voice_engine: kokoro            # piper | kokoro
+voice: af_heart
+pitch: 1.05                     # default 1.0
+greetings: ["Hi, I'm here."]
+filler: ["Let me check."]
+replies:
+  how are you: ["…"]
+  tell me a monologue: ["file: monologue-1.txt"]
+```
+
+All keys except `also_heard_as` and `pitch` are required; a bad folder is skipped with a log line. A name or mishearing is
+refused if `rapidfuzz.fuzz.ratio` with another's is at or above `name_similarity`, or it equals the first word of a phrase,
+`yes` or `no`; personalities already in `known_personalities` win, then folder order. Loaded at start. If the stored active
+one is gone, `personalities.default` or the first installed is used.
+
+**Audio cache:** `<data_dir>/audio/<sha256(engine|voice|pitch|sentence)>.wav`. Written only for greetings, fillers, replies,
+monologues, `fixed_lines` and `Reply(fixed=True)`, and made at start where known. Changed text gives a new name. Anything
+else is synthesised live and kept in memory only. A filler is sent first when the engine is `kokoro` and the first sentence
+is not cached.
+
+## 11. Outside services
+R-112 R-113 R-114 R-115 R-120 R-123 R-129 R-130 R-131 R-133 R-136 R-204 R-205
+
+**Google** (REST through `ctx.http`, no client library). Scopes exactly
+`https://www.googleapis.com/auth/calendar.events` and `…/gmail.metadata`. Sign-in:
+`python -m integrations.google.signin` (desktop client, loopback redirect on `127.0.0.1:8765`, PKCE). Token file
+`<data_dir>/google_token.json`, mode 0600, never in backups. `invalid_grant` gives "Sign in to Google again: run …".
+`JARVIS_GOOGLE_BASE_URL` replaces the scheme and host of every Google URL.
+
+- Mail: total from `GET /gmail/v1/users/me/labels/INBOX` (`messagesUnread`); ids from `GET …/messages?labelIds=INBOX&labelIds=UNREAD&maxResults=5`
+  (never `q`); each with `format=metadata&metadataHeaders=From&metadataHeaders=Subject`; newest first by `internalDate`.
+- Calendar: `GET /calendar/v3/calendars/{id}/events` (`singleEvents=true`, `orderBy=startTime`, local day bounds) and
+  `POST` to the same path only. The event `id` is the hex SHA-256 of `title|start` (so a retry cannot duplicate it, D-030);
+  on 409 read that event: saved if not `cancelled`, else insert with a random id. A lost reply says it could not confirm.
+
+**Home Assistant:** REST at `skills.smarthome.url` with `JARVIS_HA_TOKEN`: `GET /api/states`,
+`POST /api/services/{light|switch|fan}/{turn_on|turn_off}`; after a call, read the state back before saying it is done;
+`unavailable` is offline. Device names match exactly after normalising and dropping a leading "the" (D-037). Bridge
+network, port `127.0.0.1:8123`, devices added by IP, tested with push on and off (D-033).
+
+Outside text (titles, subjects, senders) is only ever data: it never goes back into the pipeline.
+
+## 12. Web
+R-094 R-102 R-103 R-104 R-106 R-107 R-110
+
+Node 22, React, TypeScript strict, plain CSS. `src/api/` (fetch, WebSocket, types) and `src/audio/` import no styles.
+Screens and panels register themselves, so no agent edits a list:
+
+```ts
+// src/screens/<id>/index.ts(x)  and  src/panels/<id>/index.ts(x)
+export default { id: "editor", title: "Commands", order: 20, component: Editor } satisfies ScreenDef; // PanelDef: same shape
+// src/registry.ts collects them with import.meta.glob(..., { eager: true })
+```
+
+Panels stack on the home screen; screens are reached from its menu. Errors come through the one client in `src/api/`,
+which shows the unlock screen on 401 or `locked`.
+
+## 13. Process, resources, health, tests
+R-078 R-144 R-145 R-147 R-148 R-161 R-164 R-170 R-171 R-174 R-196 R-205
+
+- One container `jarvis`: one uvicorn process (no extra workers), port 8000 published as `127.0.0.1:8000`, non-root,
+  volumes `jarvis-data:/data` and `jarvis-models:/models`, `mem_limit: 3g`, `cpuset: "0-3"`, restart `unless-stopped`.
+- `homeassistant` (added in wave 2 under compose profile `smarthome`): `mem_limit: 1g`, `cpuset: "0-3"`. Together 4 cores
+  and 4 GiB (D-032). Test simulators and mocks live only in `compose.test.yaml` and do not count.
+- Only CPU packages (torch from the CPU index); `ORT_DISABLE_TELEMETRY=1`. Blocking work never runs on the event loop.
+- Compose health check calls `GET /api/health`.
+- Daily backup: an APScheduler job at `backup.hour` uses SQLite's backup API into `<data_dir>/backups/`, keeps `backup.keep`,
+  logs failures and shows the last result on the dashboard. `python -m core.dashboard.backup` runs it by hand.
+- Python 3.13, every version pinned (`requirements.lock`); image tags fixed.
+- pytest markers: `models` (loads real models) and `docker` (needs Docker); both are excluded by default and run alone.
+  `python scripts/check.py` runs lint, types, tests and web checks in parallel; `--docker` then builds and checks health.
+  `python scripts/check_secrets.py` before every push.
