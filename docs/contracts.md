@@ -3,9 +3,6 @@
 Owner: build orchestrator. Ask before changing anything here. `R-nnn` beside a heading are the requirements that constrain it.
 Python signatures are the contract; bodies are the builder's choice. Times stored or sent are UTC in whole seconds, `YYYY-MM-DDTHH:MM:SSZ`, so text order is time order.
 
-**Open, sent up:** the face library (D-035). InsightFace models are licensed for non-commercial research only
-([research](research/wave-0.md)). Recommended: OpenCV YuNet + SFace. Nothing below depends on the choice except `face.cutoff`.
-
 ## 1. Layout and owners
 R-004 R-005 R-006 R-007 R-010 R-107 R-193
 
@@ -41,8 +38,8 @@ requirements.lock requirements-dev.lock requirements-speech.lock
 
 Wave 1 creates `core/auth`, `core/voice` and `core/dashboard` with the stubs and empty routers named below, so wave 2
 never edits a shared file. Shared files (the rest of `core/`, `config/`, root files, `web/src` outside the folders above)
-and new dependencies are changed by request to the build orchestrator. Wave 1 writes `core/audio.py`; `av`, `psutil`
-and `jellyfish` are runtime dependencies already, so wave 2 starts without touching them.
+and new dependencies are changed by request to the build orchestrator. Wave 1 writes `core/audio.py`; `av`, `psutil`,
+`jellyfish` and `opencv-python-headless` are runtime dependencies already, so wave 2 starts without touching them.
 
 ## 2. Settings, config file, `.env`
 R-014 R-027 R-074 R-085 R-087 R-128 R-132 R-153 R-162 R-200
@@ -74,7 +71,7 @@ personalities: {default: jarvis, name_similarity: 75}
 models_dir: /models
 stt: {model: base, compute_type: int8, cpu_threads: 4, beam_size: 1, language: en}
 voice_check: {cutoff: 0.75, confirm_min_seconds: 1.0, timeout_s: 5}   # cutoffs are provisional until R-084
-face: {cutoff: 0.5, min_photos: 5, max_photos: 10}
+face: {cutoff: 0.363, min_photos: 5, max_photos: 10}   # SFace cosine; provisional until R-084
 voice_enrol: {min_clips: 10, max_clips: 20}
 backup: {hour: 3, keep: 14}
 stats: {interval_seconds: 5}
@@ -492,6 +489,20 @@ voice embeddings; face score is the highest cosine against any stored face; pass
 `model` differs from `model_id` are ignored (enrol again). Model files live in `models_dir` (a volume), fetched by
 `python -m core.voice.fetch` and `python -m core.auth.fetch` from pinned URLs and checked by SHA-256; after that, voice and unlock need no network. No audio or image is written
 to disk at any point. An image over 12 megapixels is refused from its header, before it is decoded.
+
+**Face models (D-051, replaces D-035):** OpenCV `FaceDetectorYN` (YuNet, MIT) finds the face and `FaceRecognizerSF`
+(SFace, Apache-2.0) aligns it and gives 128 numbers, which the adapter L2-normalises. Package
+`opencv-python-headless==5.1.0.95`. Files, fetched by `python -m core.auth.fetch` into `models_dir`, from
+`https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/`:
+
+| File (under its folder) | Bytes | SHA-256 |
+| --- | --- | --- |
+| `face_detection_yunet/face_detection_yunet_2023mar.onnx` | 232589 | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4` |
+| `face_recognition_sface/face_recognition_sface_2021dec.onnx` | 38696353 | `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79` |
+
+`face.cutoff` 0.363 is the cosine threshold in OpenCV's own sample
+([face_detect.py](https://github.com/opencv/opencv/blob/5.x/samples/dnn/face_detect.py), read 2026-12-26). It is
+provisional until tested with real people (R-084). `model_id` is `sface_2021dec`.
 
 ## 10. Personalities and audio cache
 R-047 R-048 R-049 R-050 R-053 R-054 R-060 R-062 R-064 R-096 R-097

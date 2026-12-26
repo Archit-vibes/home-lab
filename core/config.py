@@ -85,7 +85,7 @@ class VoiceCheckConfig(_Section):
 
 
 class FaceConfig(_Section):
-    cutoff: float = Field(0.5, gt=0, le=1)
+    cutoff: float = Field(0.363, gt=0, le=1)  # SFace cosine similarity
     min_photos: PositiveInt = 5
     max_photos: PositiveInt = 10
 

@@ -88,6 +88,11 @@ numpy==2.5.5
     # via
     #   -c requirements.lock
     #   jarvis (pyproject.toml)
+    #   opencv-python-headless
+opencv-python-headless==5.1.0.95
+    # via
+    #   -c requirements.lock
+    #   jarvis (pyproject.toml)
 opentelemetry-api==1.46.2
     # via
     #   -c requirements.lock

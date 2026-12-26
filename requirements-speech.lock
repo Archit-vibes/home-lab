@@ -142,6 +142,7 @@ numpy==2.5.5
     #   librosa
     #   numba
     #   onnxruntime
+    #   opencv-python-headless
     #   resemblyzer
     #   scikit-learn
     #   scipy
@@ -153,6 +154,10 @@ onnxruntime==1.32.0
     #   faster-whisper
     #   kokoro-onnx
     #   piper-tts
+opencv-python-headless==5.1.0.95
+    # via
+    #   -c requirements.lock
+    #   jarvis (pyproject.toml)
 opentelemetry-api==1.46.2
     # via
     #   -c requirements.lock

@@ -30,8 +30,10 @@ FAILURE_LINES = 60
 NEEDED_MODULES = ("fastapi", "mypy", "pytest", "ruff")
 # Import only: no model is loaded.
 SPEECH_IMPORTS = (
-    "import ctranslate2, faster_whisper, kokoro_onnx, onnxruntime, piper, resemblyzer, torch, webrtcvad; "
-    "assert not torch.cuda.is_available(); print('speech packages import together; torch', torch.__version__)"
+    "import ctranslate2, cv2, faster_whisper, kokoro_onnx, onnxruntime, piper, resemblyzer, torch, webrtcvad; "
+    "assert not torch.cuda.is_available() and not cv2.cuda.getCudaEnabledDeviceCount(); "
+    "cv2.FaceDetectorYN.create, cv2.FaceRecognizerSF.create; "
+    "print('speech packages import together; torch', torch.__version__)"
 )
 # librosa loads lazily, so importing is not enough: run resemblyzer's audio preparation on a generated tone.
 SPEECH_AUDIO = (

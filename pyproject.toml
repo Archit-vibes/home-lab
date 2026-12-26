@@ -11,6 +11,7 @@ dependencies = [
   "httpx==0.29.0",
   "jellyfish==1.3.0", # sound codes for personality names (D-044)
   "numpy==2.5.5",
+  "opencv-python-headless==5.1.0.95", # face unlock: FaceDetectorYN and FaceRecognizerSF (D-051)
   "psutil==7.2.2",
   "pydantic==2.14.4",
   "pyyaml==6.0.5",
