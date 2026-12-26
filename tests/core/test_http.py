@@ -1,12 +1,17 @@
 """The checks and routes of contracts section 7."""
 
+from collections.abc import MutableMapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from core import auth
-from tests.fakes.app import running, say
+from core.context import SafeLogger
+from core.middleware import Checks
+from tests.fakes.app import ORIGIN, running, say, settings_for
 
 
 @pytest.mark.parametrize("host", ["evil.example", "127.0.0.1.evil.example", "", "[", "localhost@evil.example"])
@@ -79,7 +84,7 @@ def test_the_cookie_is_the_token_and_only_writes_that_succeed_touch(
 def test_auth_status(tmp_path: Path) -> None:
     with running(tmp_path) as client:
         body = client.get("/api/auth/status").json()
-    assert body == {"unlocked": True, "methods": ["face", "pin"], "test_services": False}
+    assert body == {"unlocked": True, "methods": ["face", "pin"], "test_services": False, "clip_seconds": 30}
 
 
 def test_auth_status_shows_a_test_service(tmp_path: Path) -> None:
@@ -163,3 +168,97 @@ def test_the_active_personality_survives_a_restart(tmp_path: Path) -> None:
         say(client, "Yuki")
     with running(tmp_path) as client:
         assert client.get("/api/personalities").json()["active"] == "yuki"
+
+
+async def send_through_checks(
+    tmp_path: Path, scope: dict[str, Any], incoming: list[dict[str, Any]], app: ASGIApp | None = None
+) -> tuple[list[dict[str, Any]], int]:
+    """Call the middleware as a server does. Returns what it sent and how many messages it read."""
+    sent: list[dict[str, Any]] = []
+    read = 0
+
+    async def receive() -> dict[str, Any]:
+        nonlocal read
+        read += 1
+        return incoming[min(read, len(incoming)) - 1]
+
+    async def send(message: MutableMapping[str, Any]) -> None:
+        sent.append(dict(message))
+
+    async def unreachable(scope: Scope, receive: Receive, send: Send) -> None:
+        raise AssertionError("the app must not be called")
+
+    state = SimpleNamespace(state=SimpleNamespace(ready=True))
+    base = {"client": ("127.0.0.1", 1), "headers": [(b"host", b"127.0.0.1")], "app": state, "query_string": b""}
+    checks = Checks(app or unreachable, settings_for(tmp_path), SafeLogger())
+    await checks(base | scope, receive, send)
+    return sent, read
+
+
+def http_post() -> dict[str, Any]:
+    return {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/command",
+        "headers": [(b"host", b"127.0.0.1"), (b"origin", ORIGIN.encode())],
+    }
+
+
+async def test_a_body_is_counted_as_it_streams_in(tmp_path: Path) -> None:
+    endless = {"type": "http.request", "body": b"x" * 1024, "more_body": True}
+    sent, read = await send_through_checks(tmp_path, http_post(), [endless])
+    assert sent[0]["status"] == 413
+    assert read == 65  # stopped at the first kilobyte past 64 KiB
+
+
+async def test_a_get_body_is_limited_too(tmp_path: Path) -> None:
+    body = {"type": "http.request", "body": b"x" * (64 * 1024 + 1)}
+    scope = {"type": "http", "method": "GET", "path": "/api/health"}
+    sent, _ = await send_through_checks(tmp_path, scope, [body])
+    assert sent[0]["status"] == 413
+
+
+async def test_half_a_body_is_never_acted_on(tmp_path: Path) -> None:
+    half = {"type": "http.request", "body": b'{"text"', "more_body": True}
+    sent, _ = await send_through_checks(tmp_path, http_post(), [half, {"type": "http.disconnect"}])
+    assert sent == []
+
+
+@pytest.mark.parametrize("kind", ["http", "websocket"])
+async def test_an_unhandled_error_is_not_raised_to_the_server(
+    tmp_path: Path, kind: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def crash(scope: Scope, receive: Receive, send: Send) -> None:
+        raise RuntimeError("marker-crash")
+
+    scope: dict[str, Any] = http_post() if kind == "http" else {"type": "websocket", "path": "/elsewhere"}
+    scope["headers"] = [(b"host", b"127.0.0.1"), (b"origin", ORIGIN.encode())]
+    sent, _ = await send_through_checks(tmp_path, scope, [{"type": "http.request"}], crash)
+    if kind == "http":
+        assert sent[0]["status"] == 500
+        assert b'"code":"error"' in sent[1]["body"]
+    else:
+        assert sent == [{"type": "websocket.close", "code": 1011}]
+    assert "marker-crash" not in caplog.text
+
+
+@pytest.mark.parametrize(("origin", "code"), [("http://evil.example", 4403), (ORIGIN, 4401)])
+async def test_a_refused_websocket_is_accepted_then_closed_and_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: str, code: int
+) -> None:
+    async def nobody(token: str | None) -> None:
+        return None
+
+    monkeypatch.setattr(auth, "authenticate", nobody)
+    scope = {"type": "websocket", "path": "/api/ws", "headers": [(b"host", b"127.0.0.1"), (b"origin", origin.encode())]}
+    sent, read = await send_through_checks(tmp_path, scope, [{"type": "websocket.connect"}])
+    assert sent == [{"type": "websocket.accept"}, {"type": "websocket.close", "code": code}]
+    assert read == 1  # only the connect event
+
+
+@pytest.mark.parametrize("path", ["/" + "a" * 5000, "/%00", "/a/" + "b" * 300])
+def test_a_path_the_file_system_refuses_is_not_found(tmp_path: Path, path: str) -> None:
+    web = tmp_path / "web"
+    web.mkdir()
+    with running(tmp_path, web_dir=web) as client:
+        assert client.get(path).status_code == 404

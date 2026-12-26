@@ -9,6 +9,8 @@ from fastapi import Request
 
 from core.context import Context
 
+PRIVATE = "(private)"  # what history keeps of a private reply that gives no summary
+
 
 @dataclass(frozen=True)
 class Reply:

@@ -58,18 +58,25 @@ class Matcher:
         self._config = config
         self._phrase_chars = phrase_chars
         self._commands: list[_Command] = []
+        self.private_first_words: frozenset[str] = frozenset()  # what may start an unclear private command
 
     async def reload(self) -> None:
         rows = await self._db.fetch_all(
-            "SELECT phrase, skill, action FROM commands WHERE deleted = 0 AND enabled = 1 ORDER BY id"
+            "SELECT phrase, skill, action, enabled FROM commands WHERE deleted = 0 ORDER BY id"
         )
-        commands = []
+        commands: list[_Command] = []
+        private: set[str] = set()
         for row in rows:
             params = self._skills.params(row["skill"], row["action"])
             if params is None or self.validate(row["phrase"], params):
                 continue  # the skill is gone or changed: the row stays and runs nothing
-            commands.append(_Command(row["phrase"], phrases.parse(row["phrase"]), row["skill"], row["action"]))
-        self._commands = commands
+            parsed = phrases.parse(row["phrase"])
+            declared = self._skills.action(row["skill"], row["action"])
+            if declared and declared.private:
+                private.update(parsed.fixed[0][:1])
+            if row["enabled"]:
+                commands.append(_Command(row["phrase"], parsed, row["skill"], row["action"]))
+        self._commands, self.private_first_words = commands, frozenset(private)
 
     def validate(self, phrase: str, params: Sequence[str]) -> str | None:
         """Why the phrase is refused, or None."""

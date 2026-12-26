@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sqlite3
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager, closing
@@ -42,8 +43,8 @@ def database_reads(settings: Settings, log: SafeLogger) -> bool:
     return True
 
 
-def _prepare(settings: Settings, log: SafeLogger) -> list[Skill] | None:
-    """Migrate core and load the skills. None when there is no usable database: then only health answers.
+def _prepare(settings: Settings, log: SafeLogger) -> tuple[list[Skill], bool] | None:
+    """Migrate core and load the skills (see `load_skills`). None without a usable database: only health answers.
 
     A database newer than the code raises, so the app refuses to start.
     """
@@ -58,6 +59,14 @@ def _prepare(settings: Settings, log: SafeLogger) -> list[Skill] | None:
         return load_skills(settings.skills_dir, connection, log, settings.config.limits.phrase_chars)
 
 
+class _Static(StaticFiles):
+    def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
+        try:
+            return super().lookup_path(path)
+        except (OSError, ValueError):  # too long, or holding a null byte
+            return "", None
+
+
 @asynccontextmanager
 async def _services(app: FastAPI, loaded: Sequence[Skill], log: SafeLogger) -> AsyncIterator[None]:
     """Everything that needs the event loop: started before serving, closed after."""
@@ -70,7 +79,7 @@ async def _services(app: FastAPI, loaded: Sequence[Skill], log: SafeLogger) -> A
     try:
         personalities = Personalities(db, settings.personalities_dir, config.personalities.default)
         skills = Skills(loaded, db=db, settings=settings, clock=clock, http=http, log=log, personalities=personalities)
-        await commands.seed(db, loaded)
+        await commands.seed(db, loaded, log)
         matcher = Matcher(db, skills, config.match, config.limits.phrase_chars)
         await matcher.reload()
         await personalities.load(config.personalities.name_similarity, await commands.first_words(db), log)
@@ -121,11 +130,12 @@ def create_app(settings: Settings, models: Models | None = None, clock: Clock | 
     log = SafeLogger()
     if settings.secret("JARVIS_GOOGLE_BASE_URL"):
         log.warning("google_base_url_replaced_by_test_service")
-    loaded = _prepare(settings, log)
+    prepared = _prepare(settings, log)
+    loaded, migrated = prepared or ([], False)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        if loaded is None:
+        if prepared is None:
             yield
             return
         try:
@@ -147,19 +157,19 @@ def create_app(settings: Settings, models: Models | None = None, clock: Clock | 
     # A plain function, so FastAPI runs the blocking SQLite read off the event loop.
     @app.get("/api/health")
     def health() -> JSONResponse:
-        ok = app.state.ready and database_reads(settings, log)
+        ok = app.state.ready and migrated and database_reads(settings, log)
         body = {"status": "ok" if ok else "error", "version": settings.version}
         return JSONResponse(body, status_code=200 if ok else 503)
 
     for module in (routes, ws, auth, voice, dashboard):
         app.include_router(module.router, prefix="/api")
-    for skill in loaded or []:
+    for skill in loaded:
         if skill.router:
             app.include_router(skill.router, prefix=f"/api/skills/{skill.name}")
 
     # Mounted last: everything not under /api is a static file.
     if settings.web_dir.is_dir():
-        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+        app.mount("/", _Static(directory=settings.web_dir, html=True), name="web")
     else:
         log.warning("web_build_not_found_serving_api_only")
     return app

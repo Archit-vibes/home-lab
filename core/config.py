@@ -11,82 +11,97 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveFloat,
+    PositiveInt,
+    field_validator,
+    model_validator,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ORIGINS = ("http://127.0.0.1:8000", "http://localhost:8000")
+DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
 class _Section(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True, allow_inf_nan=False)
 
 
 class SessionConfig(_Section):
-    idle_minutes: int = 20
+    idle_minutes: PositiveInt = 20
     ask_face_on_reload: bool = False
 
 
 class PinConfig(_Section):
-    min_digits: int = 6
-    max_attempts: int = 5
-    lock_minutes: int = 15
+    min_digits: int = Field(6, ge=6)
+    max_attempts: int = Field(5, ge=1, le=10)
+    lock_minutes: PositiveInt = 15
 
 
 class LimitsConfig(_Section):
-    text_chars: int = 2000
-    phrase_chars: int = 200
-    clip_seconds: int = 30
-    clip_bytes: int = 5_242_880
-    image_bytes: int = 2_097_152
+    text_chars: PositiveInt = 2000
+    phrase_chars: PositiveInt = 200
+    clip_seconds: PositiveInt = 30
+    clip_bytes: PositiveInt = 5_242_880
+    image_bytes: PositiveInt = 2_097_152
 
 
 class MatchConfig(_Section):
-    cutoff: int = 85
-    margin: int = 5
-    suggest_cutoff: int = 60
+    cutoff: int = Field(85, ge=0, le=100)
+    margin: int = Field(5, ge=0, le=100)
+    suggest_cutoff: int = Field(60, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def _suggest_below_cutoff(self) -> MatchConfig:
+        if self.suggest_cutoff > self.cutoff:
+            raise ValueError("match.suggest_cutoff is above match.cutoff")
+        return self
 
 
 class ConfirmConfig(_Section):
-    expires_seconds: int = 60
+    expires_seconds: PositiveInt = 60
 
 
 class PersonalitiesConfig(_Section):
     default: str = "jarvis"
-    name_similarity: int = 75
+    name_similarity: int = Field(75, ge=1, le=100)
 
 
 class SttConfig(_Section):
     model: str = "base"
     compute_type: str = "int8"
-    cpu_threads: int = 4
-    beam_size: int = 1
+    cpu_threads: PositiveInt = 4
+    beam_size: PositiveInt = 1
     language: str = "en"
 
 
 class VoiceCheckConfig(_Section):
-    cutoff: float = 0.75
-    confirm_min_seconds: float = 1.0
-    timeout_s: float = 5
+    cutoff: float = Field(0.75, gt=0, le=1)
+    confirm_min_seconds: PositiveFloat = 1.0
+    timeout_s: PositiveFloat = 5
 
 
 class FaceConfig(_Section):
-    cutoff: float = 0.5
-    min_photos: int = 5
-    max_photos: int = 10
+    cutoff: float = Field(0.5, gt=0, le=1)
+    min_photos: PositiveInt = 5
+    max_photos: PositiveInt = 10
 
 
 class VoiceEnrolConfig(_Section):
-    min_clips: int = 10
-    max_clips: int = 20
+    min_clips: PositiveInt = 10
+    max_clips: PositiveInt = 20
 
 
 class BackupConfig(_Section):
     hour: int = Field(3, ge=0, le=23)
-    keep: int = 14
+    keep: PositiveInt = 14
 
 
 class StatsConfig(_Section):
-    interval_seconds: int = 5
+    interval_seconds: PositiveInt = 5
 
 
 class Config(_Section):
@@ -98,7 +113,7 @@ class Config(_Section):
     limits: LimitsConfig = LimitsConfig()
     match: MatchConfig = MatchConfig()
     confirm: ConfirmConfig = ConfirmConfig()
-    outbound_timeout_s: float = 10
+    outbound_timeout_s: PositiveFloat = 10
     personalities: PersonalitiesConfig = PersonalitiesConfig()
     models_dir: str = "/models"
     stt: SttConfig = SttConfig()
@@ -140,12 +155,26 @@ def _load_config(path: Path) -> Config:
     return Config.model_validate({} if loaded is None else loaded)
 
 
+def _origin(raw: str) -> str:
+    """`http(s)://host[:port]` as a browser sends it: lowercase, without the default port. Raises otherwise."""
+    refusal = ValueError(f"JARVIS_SITE_ORIGIN: not an origin such as https://host:port: {raw!r}")
+    text = raw.removesuffix("/")
+    if any(mark in text for mark in "@*?#\\ "):
+        raise refusal
+    parts = urlsplit(text)
+    try:
+        port = parts.port
+    except ValueError as exc:
+        raise refusal from exc
+    host = parts.hostname
+    if parts.scheme not in DEFAULT_PORTS or not host or parts.path or parts.netloc.endswith(":") or port == 0:
+        raise refusal
+    host = f"[{host}]" if ":" in host else host
+    return f"{parts.scheme}://{host}" + ("" if port in (None, DEFAULT_PORTS[parts.scheme]) else f":{port}")
+
+
 def _origins(raw: str) -> tuple[str, ...]:
-    origins = tuple(part.strip().rstrip("/") for part in raw.split(",") if part.strip())
-    for origin in origins:
-        parts = urlsplit(origin)
-        if parts.scheme not in ("http", "https") or not parts.netloc or parts.path:
-            raise ValueError(f"JARVIS_SITE_ORIGIN: not an origin such as https://host:port: {origin!r}")
+    origins = tuple(_origin(part.strip()) for part in raw.split(",") if part.strip())
     return origins or DEFAULT_ORIGINS
 
 

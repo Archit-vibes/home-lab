@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
+from contextvars import Context
 from pathlib import Path
 
 import pytest
@@ -33,9 +34,26 @@ async def test_a_failed_transaction_leaves_nothing(db: Database) -> None:
 
 async def test_other_writes_wait_for_a_transaction(db: Database) -> None:
     async with db.transaction() as tx:
-        other = asyncio.create_task(db.execute("INSERT INTO t (a) VALUES ('later')"))
+        # A task of its own context, as another request is.
+        insert = db.execute("INSERT INTO t (a) VALUES ('later')")
+        other = asyncio.create_task(insert, context=Context())
         await asyncio.sleep(0.05)
         assert not other.done()
         await tx.execute("INSERT INTO t (a) VALUES ('first')")
     await other
     assert [row["a"] for row in await db.fetch_all("SELECT a FROM t ORDER BY id")] == ["first", "later"]
+
+
+async def test_using_the_database_inside_a_transaction_raises_instead_of_hanging(db: Database) -> None:
+    async def nested() -> None:
+        async with db.transaction():
+            pass
+
+    async with asyncio.timeout(5):
+        async with db.transaction():
+            for call in (db.execute("SELECT 1"), db.fetch_one("SELECT 1"), db.fetch_all("SELECT 1"), nested()):
+                with pytest.raises(RuntimeError, match="use the Transaction"):
+                    await call
+            with pytest.raises(RuntimeError):
+                await asyncio.gather(db.execute("SELECT 1"))
+        assert await db.fetch_all("SELECT * FROM t") == []  # free again afterwards

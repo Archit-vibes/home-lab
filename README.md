@@ -27,6 +27,9 @@ uvicorn core.main:build_app --factory --no-access-log       # http://127.0.0.1:8
 JARVIS_VERSION=$(git rev-parse --short HEAD) docker compose up -d --build
 ```
 
+Docker Engine 28 or later is needed: older ones let LAN hosts reach ports published on 127.0.0.1. Compose mounts
+`config/`, `skills/` and `personalities/` read-only, so a change there needs only `docker compose restart`.
+
 Settings are in `config/jarvis.yaml`; secrets go in `.env`, which is never committed. `npm run dev --prefix web`
 serves the page with live reload and passes `/api` to port 8000.
 

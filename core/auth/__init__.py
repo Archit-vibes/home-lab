@@ -51,4 +51,9 @@ def load_models(settings: Settings) -> tuple[SpeakerModel, FaceModel]:
 async def status(request: Request) -> dict[str, Any]:
     settings: Settings = request.app.state.settings
     test_services = settings.secret("JARVIS_GOOGLE_BASE_URL") is not None
-    return {"unlocked": True, "methods": ["face", "pin"], "test_services": test_services}
+    return {
+        "unlocked": True,
+        "methods": ["face", "pin"],
+        "test_services": test_services,
+        "clip_seconds": settings.config.limits.clip_seconds,
+    }

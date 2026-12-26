@@ -61,6 +61,11 @@ RIGHT = [
     ("note turn desk light off", "notes", "add", {"text": "turn desk light off"}),
     ("note read my notes", "notes", "add", {"text": "read my notes"}),
     ("write down milk", "notes", "add", {"text": "milk"}),
+    ("note:buy milk", "notes", "add", {"text": "buy milk"}),
+    ("note - buy milk", "notes", "add", {"text": "buy milk"}),
+    ("note, .env and -5 (ok)!", "notes", "add", {"text": ".env and -5 (ok)!"}),
+    ("turn desk-light, off", "demo", "switch_off", {"name": "desk-light"}),
+    ("read,my last-note", "notes", "read_latest", {}),
 ]
 UNSURE = [
     ("reed last nots please now", "read my last note"),
@@ -70,6 +75,10 @@ UNSURE = [
     ("launch", "launch rocket"),
     ("note", "note {text}"),
     ("nite buy milk", "note {text}"),
+    ("not sure about that", "note {text}"),  # the only fixed word of a phrase with placeholders must be exact
+    ("turn desk light off please", "turn {name} off"),  # words nothing takes
+    ("turn desk light on now", "turn {name} on"),
+    ("what time is it now", "what time is it"),
 ]
 NONSENSE = ["zzzz qqqq", "what do you think about rain", "hello there", "", "!!!", "ok"]
 
@@ -172,6 +181,11 @@ def test_dates_come_round_next() -> None:
     assert parse_day("5 March", today, None, NOW) == date(2028, 3, 5)
     assert parse_day("29 February", today, None, NOW) == date(2028, 2, 29)
     assert parse_day("6 march", today, None, NOW) == today
+    now = datetime(2027, 3, 5, 10, 0, tzinfo=ZONE)
+    assert parse_day("5 March", now.date(), time(11), now) == date(2027, 3, 5)
+    assert parse_day("5 March", now.date(), time(10), now) == date(2028, 3, 5)
+    leap = datetime(2028, 2, 29, 10, 0, tzinfo=ZONE)
+    assert parse_day("29 February", leap.date(), time(9), leap) == date(2032, 2, 29)
 
 
 @pytest.mark.parametrize("text", ["someday", "next friday", "5 Smarch", "31 April", "0 March", "", "5th March"])
@@ -274,3 +288,36 @@ def test_reload_leaves_out_disabled_deleted_and_broken_rows(client: TestClient, 
     client.portal.call(add_rows)
     for said in ("alpha one", "beta two", "gamma three x", "delta four", "epsilon five"):
         assert not isinstance(matcher.match(said, NOW), Match | BadArgs), said
+
+
+def test_phrase_key_keeps_its_placeholders() -> None:
+    assert parse("note {text}").key != parse("note text").key
+
+
+def test_an_exact_phrase_needs_no_margin_and_a_tie_runs_nothing(client: TestClient, matcher: Matcher) -> None:
+    db = client.app.state.db  # type: ignore[attr-defined]
+    assert client.portal is not None
+    add = "INSERT INTO commands (phrase, phrase_key, skill, action) VALUES (?, ?, 'demo', ?)"
+
+    async def rows() -> None:
+        await db.execute(add, ("water the garden beds", "water the garden beds", "launch"))
+        await db.execute(add, ("water the garden bed", "water the garden bed", "peek"))
+        await db.execute(add, ("{name} go now", "{name} go now", "switch_on"))
+        await db.execute(add, ("go now {name}", "go now {name}", "switch_off"))
+        await matcher.reload()
+
+    async def remove() -> None:
+        await db.execute("DELETE FROM commands WHERE phrase LIKE 'water %' OR phrase LIKE '%go now%'")
+        await matcher.reload()
+
+    client.portal.call(rows)
+    try:
+        exact = matcher.match("water the garden bed", NOW)  # the other scores 98
+        assert isinstance(exact, Match) and exact.action == "peek"
+        assert isinstance(matcher.match("go now go now", NOW), Suggestion)
+    finally:
+        client.portal.call(remove)
+
+
+def test_private_first_words(matcher: Matcher) -> None:
+    assert matcher.private_first_words == {"plan", "peek", "whisper"}

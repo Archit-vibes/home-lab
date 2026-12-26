@@ -53,18 +53,18 @@ def parse_day(text: str, today: date, at: time | None, now: datetime) -> date:
     if len(parts) == 2:
         number, month = parts if parts[1] in MONTHS else parts[::-1]
         if month in MONTHS and re.fullmatch(r"\d{1,2}", number):
-            return _next_date(int(number), MONTHS.index(month) + 1, today)
+            return _next_date(int(number), MONTHS.index(month) + 1, today, at, now)
     raise DayTimeError(UNKNOWN_DAY)
 
 
-def _next_date(day: int, month: int, today: date) -> date:
-    """The next time that date comes round (29 February may be years away)."""
+def _next_date(day: int, month: int, today: date, at: time | None, now: datetime) -> date:
+    """The next time that date comes round: today only while `at` is ahead. 29 February waits for a leap year."""
     for year in range(today.year, today.year + 9):
         try:
             found = date(year, month, day)
         except ValueError:
             continue
-        if found >= today:
+        if found > today or (found == today and (at is None or at > now.time())):
             return found
     raise DayTimeError("There is no such date.")
 

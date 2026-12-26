@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -12,6 +13,10 @@ from rapidfuzz import fuzz
 from core.matcher.daytime import RELATIVE_DAYS, DayTimeError, parse_day, parse_time
 from core.matcher.phrases import Phrase
 from core.text import Word
+
+# Marks attached to the fixed word before, then marks standing alone. ".env", "-5" and "(x)" keep theirs.
+_LEADING_SEPARATORS = re.compile(r"^[,.:;!?\-\u2013\u2014]*(?:\s+[,.:;!?\-\u2013\u2014]+(?=\s))*")
+_TRAILING_SEPARATORS = ",:;-\u2013\u2014 \t\r\n"
 
 
 @dataclass(frozen=True)
@@ -50,19 +55,26 @@ def _variants(phrase: Phrase) -> Iterator[tuple[Phrase, dict[str, str]]]:
 
 
 def _placements(phrase: Phrase, said: Sequence[str]) -> Iterator[tuple[int, ...]]:
-    """Every start index for each fixed group: the first at the start, the last at the end, the others between."""
+    """Every start index for each fixed group: the first at the start, the others after it, in order.
+
+    A last group of words is tried away from the end too: such a fit leaves words over and is only ever suggested.
+    """
     sizes = [len(group) for group in phrase.fixed]
     last = len(said) - sizes[-1]
 
     def place(group: int, earliest: int) -> Iterator[tuple[int, ...]]:
-        if group == len(sizes) - 1:
+        final = group == len(sizes) - 1
+        if final and not sizes[group]:
             if last >= earliest:
                 yield (last,)
             return
-        for start in range(earliest, last - sizes[group] + 1):
+        for start in range(earliest, (last if final else last - sizes[group]) + 1):
             words = phrase.fixed[group]
-            # Short words must match exactly anyway, so other places need not be tried.
-            if any(len(word) <= 3 and said[start + i] != word for i, word in enumerate(words)):
+            # Short words must match exactly anyway, so other places between placeholders need not be tried.
+            if not final and any(len(word) <= 3 and said[start + i] != word for i, word in enumerate(words)):
+                continue
+            if final:
+                yield (start,)
                 continue
             for rest in place(group + 1, start + len(words)):
                 yield (start, *rest)
@@ -73,14 +85,21 @@ def _placements(phrase: Phrase, said: Sequence[str]) -> Iterator[tuple[int, ...]
 
 
 def _contents(phrase: Phrase, starts: tuple[int, ...], words: Sequence[Word], text: str) -> list[str] | None:
-    """What each placeholder covers, cut from the original text. None when one would be empty."""
+    """What each placeholder covers, cut from the original text. None when one would be empty.
+
+    The punctuation that separates it from a fixed word is left out: "note: x" and "note - x" give "x".
+    """
     contents = []
     for index in range(len(phrase.slots)):
         end_of_fixed = starts[index] + len(phrase.fixed[index])
-        begin = words[end_of_fixed - 1].end if end_of_fixed else 0
         following = starts[index + 1]
         end = words[following].start if phrase.fixed[index + 1] else len(text)
-        content = text[begin:end].strip()
+        content = text[words[end_of_fixed - 1].end if end_of_fixed else 0 : end]
+        if end_of_fixed:
+            content = _LEADING_SEPARATORS.sub("", content)
+        if phrase.fixed[index + 1]:
+            content = content.rstrip().rstrip(_TRAILING_SEPARATORS)
+        content = content.strip()
         if not content:
             return None
         contents.append(content)
@@ -125,6 +144,10 @@ def _candidate(
         fixed = [word for group in phrase.fixed for word in group]
         taken = [said[start + i] for start, group in zip(starts, phrase.fixed, strict=True) for i in range(len(group))]
         eligible, exact, score = _compare(fixed, taken)
+        if phrase.fixed_count == 1:  # one word is too little to guess from: "not sure" is not "note"
+            eligible = exact
+        if phrase.fixed[-1] and starts[-1] + len(phrase.fixed[-1]) != len(said):
+            eligible, exact = False, False  # words nothing takes: never a match
         args, error = _read_args(preset | dict(zip(phrase.slots, contents, strict=True)), now)
         begins = [start + len(group) for start, group in zip(starts, phrase.fixed, strict=True)]
         split = tuple(reversed(begins[: len(phrase.slots)]))

@@ -6,6 +6,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -25,6 +26,7 @@ _running: set[asyncio.Task[None]] = set()
 class _Clip:
     id: str
     mime: str
+    recorded_at: datetime  # when recording began
     data: bytearray = field(default_factory=bytearray)
     dropped: bool = False  # over the limit: the rest is ignored
 
@@ -151,7 +153,7 @@ class _Connection:
         elif audio.container(mime) is None:
             await self._error(id, "That kind of audio is not accepted.")
         else:
-            self._clip = _Clip(id, mime)
+            self._clip = _Clip(id, mime, self._state.clock.utcnow())
 
     async def _clip_end(self, id: str) -> None:
         clip = self._clip
@@ -162,7 +164,7 @@ class _Connection:
         if not clip.dropped:
             gateway: voice.VoiceGateway = self._state.voice
             data = bytes(clip.data)
-            self._start(id, lambda: gateway.clip(data, clip.mime, self._session))
+            self._start(id, lambda: gateway.clip(data, clip.mime, self._session, clip.recorded_at))
 
     async def _binary(self, data: bytes) -> None:
         clip = self._clip
@@ -184,7 +186,7 @@ class _Connection:
     async def _reply(self, id: str, command: Callable[[], Awaitable[CommandResult]]) -> None:
         try:
             result = await command()
-            if result.status != "rejected":
+            if result.status != "rejected" and result.touches:
                 await auth.touch(self._session)
         except voice.ClipError as exc:
             await self._error(id, exc.message, exc.code)

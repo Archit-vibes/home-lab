@@ -11,20 +11,25 @@ from core.context import Clock
 from core.db import Database
 from core.personalities import Personalities
 from core.skills import Skills
+from core.skills.api import PRIVATE
 from core.skills.manifest import Event
 
 
 async def run_event(
-    skills: Skills, personalities: Personalities, db: Database, clock: Clock, skill: str, event: str
+    skills: Skills, personalities: Personalities, db: Database, clock: Clock, skill: str, event: Event
 ) -> None:
-    status = "ok"
+    status, summary = "ok", None
     try:
         context = skills.context(skill, await personalities.active())
-        text = (await skills.run(skill, event, {}, context)).text
+        reply = await skills.run(skill, event.name, {}, context)
+        text, summary = reply.text, reply.summary
     except Exception as exc:
-        text, status = skills.failure(skill, exc).message, "error"
+        error = skills.failure(skill, exc)
+        text, summary, status = error.message, error.summary, "error"
     if text:
-        action = f"{skill}.{event}"
+        action = f"{skill}.{event.name}"
+        if event.private:
+            text = summary or PRIVATE
         await history.add(db, clock, heard=None, action=action, result=text, status=status, source="event")
 
 
@@ -45,7 +50,7 @@ def schedule(
             scheduler.add_job(
                 run_event,
                 _trigger(event, clock),
-                args=(skills, personalities, db, clock, skill.name, event.name),
+                args=(skills, personalities, db, clock, skill.name, event),
                 id=f"{skill.name}.{event.name}",
                 coalesce=True,
                 misfire_grace_time=60,

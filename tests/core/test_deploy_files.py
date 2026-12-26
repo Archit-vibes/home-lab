@@ -1,7 +1,9 @@
 """compose.yaml and the Dockerfile hold what contracts section 13 asks for."""
 
 import re
+from fnmatch import fnmatch
 
+import pytest
 import yaml
 
 from core.config import ROOT
@@ -12,7 +14,12 @@ def test_compose_service() -> None:
     assert list(compose["services"]) == ["jarvis"]
     jarvis = compose["services"]["jarvis"]
     assert jarvis["ports"] == ["127.0.0.1:8000:8000"]
-    assert jarvis["volumes"] == ["jarvis-data:/data", "jarvis-models:/models"]
+    mounted = [f"./{name}:/app/{name}:ro" for name in ("config", "skills", "personalities")]
+    assert jarvis["volumes"] == ["jarvis-data:/data", "jarvis-models:/models", *mounted]
+    assert jarvis["cap_drop"] == ["ALL"]
+    assert jarvis["security_opt"] == ["no-new-privileges:true"]
+    assert jarvis["pids_limit"] > 0
+    assert jarvis["logging"]["options"] == {"max-size": "10m", "max-file": "3"}
     assert (jarvis["mem_limit"], jarvis["cpuset"], jarvis["restart"]) == ("3g", "0-3", "unless-stopped")
     assert "/api/health" in jarvis["healthcheck"]["test"][-1]
 
@@ -55,3 +62,25 @@ def test_lock_files_pin_every_version() -> None:
         packages = [line for line in lines if line and not line.startswith((" ", "#"))]
         assert packages
         assert all("==" in line for line in packages), name
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "core/server.pem",
+        "config/private.key",
+        "config/google_token.json",
+        "skills/x/token.json",
+        "web/credentials-1.json",
+        "core/client_secret_1.json",
+        "config/.env",
+        "skills/x/.env.local",
+        "core/jarvis.db",
+        "core/jarvis.db-wal",
+        "web/data.sqlite3",
+    ],
+)
+def test_secrets_and_databases_stay_out_of_the_image(name: str) -> None:
+    lines = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    patterns = [line.removeprefix("**/") for line in lines if line.startswith("**/")]
+    assert any(fnmatch(name.rsplit("/", 1)[-1], pattern) for pattern in patterns), name

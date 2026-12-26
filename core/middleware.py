@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
@@ -45,18 +46,18 @@ def _body_limit(content_type: str, settings: Settings) -> int:
     return {"audio": limits.clip_bytes, "image": limits.image_bytes}.get(kind, OTHER_BODY_BYTES)
 
 
-async def _read_body(receive: Receive, limit: int) -> bytes | None:
-    """The whole body, or None once it passes `limit`."""
+async def _read_body(receive: Receive, limit: int) -> tuple[bytes, bool] | None:
+    """(body, too_large), counted as it arrives. None when the client left before the end."""
     body = bytearray()
     while True:
         message = await receive()
         if message["type"] != "http.request":
-            return bytes(body)
+            return None
         body += message.get("body", b"")
         if len(body) > limit:
-            return None
+            return b"", True
         if not message.get("more_body"):
-            return bytes(body)
+            return bytes(body), False
 
 
 class Checks:
@@ -83,10 +84,11 @@ class Checks:
             await self._check(scope, receive, tracked)
         except Exception as exc:  # caught here so the server never logs the message
             self._log.exception("unhandled_error", exc)
-            if scope["type"] == "websocket":
-                await send({"type": "websocket.close", "code": 1011})
-            elif not started:
-                await error_response("error", "Something went wrong.")(scope, receive, send)
+            with suppress(Exception):  # the connection may be gone already
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1011})
+                elif not started:
+                    await error_response("error", "Something went wrong.")(scope, receive, send)
 
     async def _refusal(self, scope: Scope, headers: Headers) -> tuple[str, str] | None:
         """(code, message) when the request may not pass. Puts the session on `scope["state"]`."""
@@ -125,11 +127,11 @@ class Checks:
         if not scope["app"].state.ready and path.startswith("/api/") and path != "/api/health":
             await error_response("unavailable", "Jarvis is not ready.")(scope, receive, send)
             return
-        if method in _READ_ONLY:
-            await self.app(scope, receive, send)
+        read = await _read_body(receive, _body_limit(headers.get("content-type", ""), self._settings))
+        if read is None:
             return
-        body = await _read_body(receive, _body_limit(headers.get("content-type", ""), self._settings))
-        if body is None:
+        body, too_large = read
+        if too_large:
             await error_response("too_large", "That is too large.")(scope, receive, send)
             return
         replayed = False

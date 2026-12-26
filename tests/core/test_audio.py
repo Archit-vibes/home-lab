@@ -7,7 +7,7 @@ import av
 import numpy as np
 import pytest
 
-from core.audio import AudioError, decode
+from core.audio import AudioError, TooLong, decode
 
 CONTAINERS = [("webm", "libopus", "audio/webm;codecs=opus"), ("mp4", "aac", "audio/mp4")]
 
@@ -39,3 +39,11 @@ def test_decodes_to_16_khz_mono(container: str, codec: str, mime: str) -> None:
 def test_bad_clips(data: bytes, mime: str) -> None:
     with pytest.raises(AudioError):
         decode(data, mime)
+
+
+@pytest.mark.parametrize(("container", "codec", "mime"), CONTAINERS)
+def test_decoding_stops_past_the_limit(container: str, codec: str, mime: str) -> None:
+    data = clip(container, codec, seconds=3)
+    with pytest.raises(TooLong):
+        decode(data, mime, max_seconds=1)
+    assert len(decode(data, mime, max_seconds=4)) > 40_000

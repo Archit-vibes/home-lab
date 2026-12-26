@@ -43,6 +43,8 @@ def _statements(script: str) -> list[str]:
         if sqlite3.complete_statement(current):
             statements.append(current)
             current = ""
+    if current.strip():  # a comment, or something unfinished that must fail rather than be left out
+        statements.append(current)
     return statements
 
 

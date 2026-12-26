@@ -16,3 +16,11 @@ web/dist
 **/*.test.tsx
 **/.env
 **/.env.*
+**/*.pem
+**/*.key
+**/*token*.json
+**/credentials*.json
+**/client_secret*.json
+**/*.db
+**/*.db-*
+**/*.sqlite*

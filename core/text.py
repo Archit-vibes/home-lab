@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass
+
+APOSTROPHES = ("'", "\u2019")
 
 
 @dataclass(frozen=True)
@@ -16,23 +18,39 @@ class Word:
     end: int
 
 
-def _strip_punctuation(raw: str) -> str:
-    """Drop punctuation and symbols, keeping an apostrophe only inside a word."""
-    kept = "".join(c for c in raw if c == "'" or unicodedata.category(c)[0] not in "PS")
-    return kept.strip("'")
+def _plain(char: str) -> bool:
+    """Not a space, punctuation or symbol."""
+    return not char.isspace() and unicodedata.category(char)[0] not in "PS"
+
+
+def _in_word(text: str, index: int) -> bool:
+    """Punctuation, symbols and spaces separate words; an apostrophe between two letters does not."""
+    if not 0 <= index < len(text):
+        return False
+    if text[index] in APOSTROPHES:
+        return 0 < index < len(text) - 1 and _plain(text[index - 1]) and _plain(text[index + 1])
+    return _plain(text[index])
+
+
+def _runs(text: str) -> Iterator[tuple[int, int]]:
+    start = None
+    for index in range(len(text) + 1):
+        if _in_word(text, index):
+            start = index if start is None else start
+        elif start is not None:
+            yield start, index
+            start = None
 
 
 def words(text: str) -> list[Word]:
-    """The words of `text`, leaving out runs that are only punctuation. "what is" counts as "what's"."""
+    """The words of `text`. "what is" counts as "what's"."""
     found: list[Word] = []
-    for match in re.finditer(r"\S+", text):
-        norm = _strip_punctuation(match.group().casefold().replace("\u2019", "'"))
-        if not norm:
-            continue
+    for start, end in _runs(text):
+        norm = text[start:end].casefold().replace("\u2019", "'")
         if norm == "is" and found and found[-1].norm == "what":
-            found[-1] = Word("what's", found[-1].start, match.end())
+            found[-1] = Word("what's", found[-1].start, end)
         else:
-            found.append(Word(norm, match.start(), match.end()))
+            found.append(Word(norm, start, end))
     return found
 
 

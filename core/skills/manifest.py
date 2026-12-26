@@ -26,6 +26,7 @@ class Event(_Strict):
     name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     every_seconds: int | None = Field(None, gt=0, le=366 * 24 * 3600)
     cron: str | None = None
+    private: bool = False
 
     @model_validator(mode="after")
     def _one_schedule(self) -> Event:

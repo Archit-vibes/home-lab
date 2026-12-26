@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter
@@ -27,7 +28,7 @@ class ClipError(Exception):
 
 
 class VoiceGateway:
-    async def clip(self, data: bytes, mime: str, session: Session) -> CommandResult:
+    async def clip(self, data: bytes, mime: str, session: Session, recorded_at: datetime) -> CommandResult:
         raise ClipError("bad_request", "Voice is not set up yet.")
 
     async def speak(self, result: CommandResult, send: SendAudio) -> None:

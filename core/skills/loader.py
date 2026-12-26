@@ -88,14 +88,18 @@ def _phrase_keys(skill: Skill) -> list[str]:
     return [phrases.parse(p).key for action in skill.manifest.actions.values() for p in action.phrases]
 
 
-def load_skills(skills_dir: Path, database: sqlite3.Connection, log: SafeLogger, phrase_chars: int) -> list[Skill]:
+def load_skills(
+    skills_dir: Path, database: sqlite3.Connection, log: SafeLogger, phrase_chars: int
+) -> tuple[list[Skill], bool]:
     """Import and migrate every skill folder. A later skill with a taken phrase is skipped.
 
     Skills that already have commands come first, so a new folder cannot take an installed skill's phrase.
+    Also says whether every migration went through: a skill skipped for that makes health fail (R-197).
     """
     _reset_package(skills_dir)
     loaded: list[Skill] = []
     taken: set[str] = set()
+    migrated = True
     known = {name for (name,) in database.execute("SELECT DISTINCT skill FROM commands")}
     folders = sorted(
         (path for path in skills_dir.glob("*") if path.is_dir() and not path.name.startswith((".", "_"))),
@@ -107,10 +111,14 @@ def load_skills(skills_dir: Path, database: sqlite3.Connection, log: SafeLogger,
             keys = _phrase_keys(skill)
             if len(set(keys)) != len(keys) or taken.intersection(keys):
                 raise BrokenSkill("a built-in phrase is used twice")
-            migrate(database, skill.name, folder / "migrations")
+            try:
+                migrate(database, skill.name, folder / "migrations")
+            except Exception:
+                migrated = False
+                raise
         except (Exception, SystemExit) as exc:  # whatever a skill does at import must not stop the app
             log.exception("skill_skipped", exc, folder=folder.name)
             continue
         taken.update(keys)
         loaded.append(skill)
-    return loaded
+    return loaded, migrated

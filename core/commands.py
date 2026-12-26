@@ -4,25 +4,28 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from core.context import SafeLogger
 from core.db import Database
 from core.matcher.phrases import parse
 from core.skills.loader import Skill
 
-_SEED = """
-INSERT INTO commands (phrase, phrase_key, skill, action, seed_key)
-SELECT ?, ?, ?, ?, ?
-WHERE NOT EXISTS (SELECT 1 FROM commands WHERE seed_key = ? OR (phrase_key = ? AND deleted = 0))
-"""
+_INSERT = "INSERT INTO commands (phrase, phrase_key, skill, action, seed_key) VALUES (?, ?, ?, ?, ?)"
 
 
-async def seed(db: Database, skills: Sequence[Skill]) -> None:
+async def seed(db: Database, skills: Sequence[Skill], log: SafeLogger) -> None:
     async with db.transaction() as transaction:
         for skill in skills:
             for name, action in skill.manifest.actions.items():
                 for phrase in action.phrases:
                     key = parse(phrase).key
                     seed_key = f"{skill.name}.{name}:{key}"
-                    await transaction.execute(_SEED, (phrase, key, skill.name, name, seed_key, seed_key, key))
+                    if await transaction.fetch_one("SELECT 1 FROM commands WHERE seed_key = ?", (seed_key,)):
+                        continue
+                    taken = "SELECT 1 FROM commands WHERE phrase_key = ? AND deleted = 0"
+                    if await transaction.fetch_one(taken, (key,)):
+                        log.warning("built_in_phrase_taken", skill=skill.name, action=name)
+                        continue
+                    await transaction.execute(_INSERT, (phrase, key, skill.name, name, seed_key))
 
 
 async def first_words(db: Database) -> set[str]:

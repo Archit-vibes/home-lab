@@ -1,15 +1,17 @@
 """Framing, limits and locking of `/api/ws` (contracts section 8)."""
 
+import asyncio
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from core import auth, voice
+from core import auth, voice, ws
 from core.app import create_app
 from core.config import Config, LimitsConfig
 from core.pipeline import CommandResult
@@ -121,11 +123,12 @@ class Gateway(voice.VoiceGateway):
     def __init__(self, status: str = "ok", fail: bool = False) -> None:
         self.status = status
         self.fail = fail
-        self.clips: list[tuple[bytes, str]] = []
+        self.touches = True
+        self.clips: list[tuple[bytes, str, datetime]] = []
 
-    async def clip(self, data: bytes, mime: str, session: auth.Session) -> CommandResult:
-        self.clips.append((data, mime))
-        return CommandResult(self.status, "heard", "jarvis")
+    async def clip(self, data: bytes, mime: str, session: auth.Session, recorded_at: datetime) -> CommandResult:
+        self.clips.append((data, mime, recorded_at))
+        return CommandResult(self.status, "heard", "jarvis", touches=self.touches)
 
     async def speak(self, result: CommandResult, send: voice.SendAudio) -> None:
         await send(0, True, b"filler")
@@ -134,7 +137,7 @@ class Gateway(voice.VoiceGateway):
         await send(1, False, b"words")
 
 
-@pytest.mark.parametrize(("status", "touches"), [("ok", 1), ("rejected", 0)])
+@pytest.mark.parametrize(("status", "touches"), [("ok", 1), ("rejected", 0), ("confirm", 0)])
 def test_a_clip_is_answered_then_spoken_and_touches_unless_rejected(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, status: str, touches: int
 ) -> None:
@@ -145,12 +148,18 @@ def test_a_clip_is_answered_then_spoken_and_touches_unless_rejected(
 
     monkeypatch.setattr(auth, "touch", touch)
     gateway = client.app.state.voice = Gateway(status)  # type: ignore[attr-defined]
+    gateway.touches = status != "confirm"  # the too-short reply, given whatever the voice check said
+    clock: FakeClock = client.app.state.clock  # type: ignore[attr-defined]
+    began = clock.utcnow()
     with connect(client) as socket:
         socket.send_json({"type": "ping"})
         socket.receive_json()
         socket.send_json({"type": "clip.start", "id": "c1", "mime": "audio/webm", "source": "phone"})
         socket.send_bytes(b"ab")
         socket.send_bytes(b"cd")
+        socket.send_json({"type": "ping"})
+        socket.receive_json()
+        clock.advance(5)
         socket.send_json({"type": "clip.end", "id": "c1"})
         assert socket.receive_json()["type"] == "result"
         assert socket.receive_json() == {
@@ -164,7 +173,7 @@ def test_a_clip_is_answered_then_spoken_and_touches_unless_rejected(
         assert socket.receive_json()["seq"] == 1
         assert socket.receive_bytes() == b"words"
         assert socket.receive_json() == {"type": "audio.end", "id": "c1", "ok": True}
-    assert gateway.clips == [(b"abcd", "audio/webm")]
+    assert gateway.clips == [(b"abcd", "audio/webm", began)]  # when recording began, not ended
     assert len(touched) == touches
 
 
@@ -238,3 +247,20 @@ def test_a_command_is_not_lost_when_the_socket_drops(client: TestClient) -> None
             break
         time.sleep(0.02)
     assert query(client, "SELECT text FROM notes") == [{"text": "kept"}]
+
+
+async def test_a_header_and_its_frame_are_never_split(client: TestClient) -> None:
+    sent: list[str] = []
+
+    async def send_json(message: dict[str, Any]) -> None:
+        await asyncio.sleep(0)
+        sent.append(message["id"])
+
+    async def send_bytes(data: bytes) -> None:
+        await asyncio.sleep(0)
+        sent.append(data.decode())
+
+    socket = SimpleNamespace(app=client.app, cookies={}, send_json=send_json, send_bytes=send_bytes)
+    connection = ws._Connection(socket, auth.Session("s", None))  # type: ignore[arg-type]
+    await asyncio.gather(*(connection._send({"id": name}, name.encode()) for name in "abc"))
+    assert sent == ["a", "a", "b", "b", "c", "c"]

@@ -18,14 +18,14 @@ from core.db import Database
 from core.matcher import BadArgs, Match, Matcher, Suggestion
 from core.personalities import Personalities, Personality
 from core.skills import Skills
-from core.skills.api import Reply, SkillError
+from core.skills.api import PRIVATE, Reply, SkillError
 from core.text import normalize, words
 
-PRIVATE = "(private)"
 NOT_UNDERSTOOD = "Sorry, I didn't understand that."
 NOTHING_TO_CONFIRM = "There is nothing to confirm."
 CANCELLED = "Cancelled. Nothing was done."
 TOO_SHORT = "That was too short to check. Tap Yes or No, or say a longer answer."
+NOT_ASKED_YET = "I hadn't asked yet when you said that. Please answer again."
 REJECTED = "Sorry, I only listen to Archit."
 
 Source = Literal["typed", "voice"]
@@ -47,6 +47,7 @@ class CommandResult:
     suggestion: str | None = None
     confirm: PendingConfirm | None = None
     fixed: bool = False  # audio may be cached; always False for a private action
+    touches: bool = True  # False: not proof that the user is there, so the session is not extended (not sent)
 
     def to_json(self) -> dict[str, Any]:
         confirm = self.confirm and {"id": self.confirm.id, "expires_at": iso_utc(self.confirm.expires_at)}
@@ -77,6 +78,7 @@ class _Command:
 class _Pending:
     confirm: PendingConfirm
     command: _Command
+    asked_at: datetime
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,7 @@ class _Turn:
     source: Source
     heard: str
     personality: Personality
+    number: int  # counts the session's inputs, so a slow command knows a newer one arrived
 
 
 class Pipeline:
@@ -107,12 +110,45 @@ class Pipeline:
         self._personalities = personalities
         self._log = log
         self._pending: dict[str, _Pending] = {}  # by session id, in memory only
+        self._inputs: dict[str, int] = {}  # by session id
         self._tasks: set[asyncio.Task[CommandResult]] = set()
 
     async def run_text(
-        self, text: str, *, source: Source, session: Session, clip_seconds: float | None = None
+        self,
+        text: str,
+        *,
+        source: Source,
+        session: Session,
+        speech_seconds: float | None = None,
+        recorded_at: datetime | None = None,
     ) -> CommandResult:
-        return await self._own_task(self._run_text(text, source, session, clip_seconds))
+        """`speech_seconds`: detected speech without silence. `recorded_at`: when recording began."""
+        return await self._own_task(self._run_text(text, source, session, speech_seconds, recorded_at))
+
+    async def short_reply(self, speech_seconds: float, *, session: Session) -> CommandResult | None:
+        """The tap-or-say-more reply while a question is pending and the speech is too short, else None.
+
+        Given whatever the voice check says, so it keeps no words and does not extend the session.
+        """
+        pending = self._waiting(session)
+        if not pending or speech_seconds >= self._config.voice_check.confirm_min_seconds:
+            return None
+        command = pending.command
+        personality = await self._personalities.active()
+        action = f"{command.skill}.{command.action}"
+        private = self._private(command.skill, command.action, command.phrase)
+        await history.add(
+            self._db,
+            self._clock,
+            heard=private,
+            action=action,
+            result=PRIVATE if private else TOO_SHORT,
+            status="confirm",
+            source="voice",
+        )
+        return CommandResult(
+            "confirm", TOO_SHORT, personality.id, action=action, confirm=pending.confirm, touches=False
+        )
 
     async def answer(self, confirm_id: str, yes: bool, *, session: Session) -> CommandResult:
         """The Yes and No buttons. Raises `ConfirmationNotFound`."""
@@ -137,33 +173,52 @@ class Pipeline:
         task.add_done_callback(self._tasks.discard)
         return await asyncio.shield(task)
 
-    async def _run_text(self, text: str, source: Source, session: Session, clip_seconds: float | None) -> CommandResult:
+    def _new_input(self, session: Session) -> int:
+        number = self._inputs[session.id] = self._inputs.get(session.id, 0) + 1
+        return number
+
+    async def _run_text(
+        self,
+        text: str,
+        source: Source,
+        session: Session,
+        speech_seconds: float | None,
+        recorded_at: datetime | None,
+    ) -> CommandResult:
         said = text.strip()
         if source == "voice":
             said = said.removesuffix(".").rstrip()
         named, rest = self._wake(said)
+        word = normalize(rest)
+        # The pending question is dealt with before anything is awaited, so inputs take effect in the order given.
+        number = self._new_input(session)
+        pending, refusal = None, None
+        if word in ("yes", "no"):
+            pending = self._waiting(session)
+            if pending and word == "yes" and source == "voice":
+                refusal = self._spoken_yes_refusal(pending, speech_seconds, recorded_at)
+            if not refusal:
+                self._pending.pop(session.id, None)  # taken before running, so one yes runs once
+        else:
+            self._pending.pop(session.id, None)  # any other input cancels the question
+
         if named:
             await self._personalities.set_active(named.id)
-        turn = _Turn(session, source, said, named or await self._personalities.active())
-        if (word := normalize(rest)) in ("yes", "no"):
-            return await self._answer(turn, word == "yes", clip_seconds)
-        self._pending.pop(session.id, None)  # any other input cancels the question
+        turn = _Turn(session, source, said, named or await self._personalities.active(), number)
+        if word in ("yes", "no"):
+            return await self._answer(turn, pending, word == "yes", refusal)
         if source == "voice" and not named:
             reply = f"Please say a name first, for example {turn.personality.name}."
-            return await self._finish(turn, "unknown", Reply(reply))
+            return await self._finish(turn, "unknown", Reply(reply), unheard=self._starts_private(rest))
         if named and not rest:
             return await self._finish(turn, "ok", Reply(random.choice(named.greetings), fixed=True))
-        match self._matcher.match(rest, self._clock.now()):
+        # Off the event loop: a long sentence can take a while to lay the phrases over.
+        match await asyncio.to_thread(self._matcher.match, rest, self._clock.now()):
             case Match(skill, action, args, phrase):
                 return await self._execute(turn, _Command(skill, action, args, phrase), confirmed=False)
             case BadArgs(skill, action, phrase, message):
-                return await self._finish(
-                    turn,
-                    "error",
-                    Reply(message),
-                    action=f"{skill}.{action}",
-                    template=self._private(skill, action, phrase),
-                )
+                template = self._private(skill, action, phrase)
+                return await self._finish(turn, "error", Reply(message), action=f"{skill}.{action}", template=template)
             case Suggestion(phrase):
                 owner = self._matcher.owner(phrase)
                 return await self._finish(
@@ -172,9 +227,25 @@ class Pipeline:
                     Reply(f"I didn't run anything. Did you mean “{phrase}”?"),
                     suggestion=phrase,
                     template=self._private(*owner, phrase) if owner else None,
+                    unheard=self._starts_private(rest),
                 )
             case None:
-                return await self._finish(turn, "unknown", Reply(NOT_UNDERSTOOD))
+                return await self._finish(turn, "unknown", Reply(NOT_UNDERSTOOD), unheard=self._starts_private(rest))
+
+    def _starts_private(self, said: str) -> bool:
+        """Unclear input that may be a private command: its words are not stored."""
+        first = words(said)[:1]
+        return bool(first) and first[0].norm in self._matcher.private_first_words
+
+    def _spoken_yes_refusal(
+        self, pending: _Pending, speech_seconds: float | None, recorded_at: datetime | None
+    ) -> str | None:
+        """Why a spoken yes does not count. What cannot be checked does not count either."""
+        if recorded_at is None or pending.asked_at >= recorded_at:
+            return NOT_ASKED_YET
+        if speech_seconds is None or speech_seconds < self._config.voice_check.confirm_min_seconds:
+            return TOO_SHORT
+        return None
 
     def _wake(self, said: str) -> tuple[Personality | None, str]:
         """The personality called at the start (the longest name that fits), and the text after its name."""
@@ -201,22 +272,21 @@ class Pipeline:
         pending = self._waiting(session)
         if not pending or pending.confirm.id != confirm_id:
             raise ConfirmationNotFound
-        turn = _Turn(session, "typed", "yes" if yes else "no", await self._personalities.active())
-        return await self._answer(turn, yes, None)
+        del self._pending[session.id]  # nothing awaited since the check, so one question is answered once
+        number = self._new_input(session)
+        turn = _Turn(session, "typed", "yes" if yes else "no", await self._personalities.active(), number)
+        return await self._answer(turn, pending, yes, None)
 
-    async def _answer(self, turn: _Turn, yes: bool, clip_seconds: float | None) -> CommandResult:
-        pending = self._waiting(turn.session)
+    async def _answer(self, turn: _Turn, pending: _Pending | None, yes: bool, refusal: str | None) -> CommandResult:
         if not pending:
             return await self._finish(turn, "unknown", Reply(NOTHING_TO_CONFIRM))
         command = pending.command
         action = f"{command.skill}.{command.action}"
         template = self._private(command.skill, command.action, command.phrase)
-        minimum = self._config.voice_check.confirm_min_seconds
-        if yes and turn.source == "voice" and clip_seconds is not None and clip_seconds < minimum:
+        if refusal:  # the question stays
             return await self._finish(
-                turn, "confirm", Reply(TOO_SHORT), action=action, template=template, confirm=pending.confirm
+                turn, "confirm", Reply(refusal), action=action, template=template, confirm=pending.confirm
             )
-        del self._pending[turn.session.id]  # taken before running, so one yes runs once
         if not yes:
             return await self._finish(turn, "cancelled", Reply(CANCELLED), action=action, template=template)
         return await self._execute(turn, command, confirmed=True)
@@ -233,10 +303,12 @@ class Pipeline:
             context = self._skills.context(skill, turn.personality)
             if declared.confirm and not confirmed:
                 question = await self._skills.confirm(skill, name, command.args, context)
+                if self._inputs[turn.session.id] != turn.number:  # a newer input voided it before it was asked
+                    return await self._finish(turn, "cancelled", Reply(CANCELLED), action=action, template=template)
                 expires = self._clock.utcnow() + timedelta(seconds=self._config.confirm.expires_seconds)
                 pending = PendingConfirm(secrets.token_urlsafe(16), expires)
                 asked = _Command(skill, name, question.args, command.phrase)
-                self._pending[turn.session.id] = _Pending(pending, asked)
+                self._pending[turn.session.id] = _Pending(pending, asked, self._clock.utcnow())
                 reply = Reply(question.question)
                 return await self._finish(turn, "confirm", reply, action=action, template=template, confirm=pending)
             reply = await self._skills.run(skill, name, command.args, context)
@@ -261,13 +333,17 @@ class Pipeline:
         template: str | None = None,
         suggestion: str | None = None,
         confirm: PendingConfirm | None = None,
+        unheard: bool = False,
     ) -> CommandResult:
-        """Write history and build the result. `template` is given for private actions only (D-006)."""
+        """Write history and build the result. `template` is given for private actions only (D-006).
+
+        `unheard`: keep no words of the input.
+        """
         private = template is not None
         await history.add(
             self._db,
             self._clock,
-            heard=template if private else turn.heard,
+            heard=template if private else None if unheard else turn.heard,
             action=action,
             result=(reply.summary or PRIVATE) if private else reply.text,
             status=status,

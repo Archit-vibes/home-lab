@@ -22,18 +22,28 @@ def container(mime: str) -> str | None:
     return _FORMATS.get(mime.split(";")[0].strip().lower())
 
 
-def decode(data: bytes, mime: str) -> Audio:
+class TooLong(AudioError):
+    """The clip runs past `max_seconds`: decoding stopped there."""
+
+
+def decode(data: bytes, mime: str, max_seconds: float | None = None) -> Audio:
     name = container(mime)
     if name is None:
         raise AudioError("unsupported audio type")
     resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
     frames: list[av.AudioFrame] = []
+    limit = float("inf") if max_seconds is None else max_seconds * SAMPLE_RATE
+    decoded = 0
     try:
         with av.open(io.BytesIO(data), mode="r", format=name) as source:
             if not source.streams.audio:
                 raise AudioError("no audio in the clip")
             for frame in source.decode(audio=0):
-                frames.extend(resampler.resample(frame))
+                resampled = resampler.resample(frame)
+                frames.extend(resampled)
+                decoded += sum(out.samples for out in resampled)
+                if decoded > limit:
+                    raise TooLong("the clip is too long")
         frames.extend(resampler.resample(None))
     except (av.FFmpegError, ValueError) as exc:
         raise AudioError("the clip could not be decoded") from exc

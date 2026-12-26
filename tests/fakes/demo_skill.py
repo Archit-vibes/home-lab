@@ -35,12 +35,30 @@ actions:
   explode:
     params: [text]
     phrases: ["explode {text}"]
+  ponder:
+    phrases: ["ponder slowly"]
+    confirm: true
 """
 
 HANDLER = """
+import asyncio
+
 from core.skills.api import Confirmation, Reply, SkillError
 
 calls = []
+asking = asyncio.Event()  # set once `ponder` is working on its question
+answer_now = asyncio.Event()
+
+
+async def confirm_ponder(ctx):
+    asking.set()
+    await answer_now.wait()
+    return "Really?"
+
+
+async def ponder(ctx):
+    calls.append(("ponder",))
+    return "Pondered."
 
 
 async def plan(ctx, event, day, time):
@@ -96,3 +114,7 @@ def with_demo(tmp_path: Path) -> Path:
 def calls() -> list[tuple[Any, ...]]:
     found: list[tuple[Any, ...]] = sys.modules["jarvis_skills.demo.handler"].calls
     return found
+
+
+def module() -> Any:
+    return sys.modules["jarvis_skills.demo.handler"]

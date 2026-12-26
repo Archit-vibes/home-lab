@@ -1,5 +1,6 @@
 """Loading skills: a new one needs no core change, a broken one harms nothing (R-005, R-008)."""
 
+import sqlite3
 import time
 from pathlib import Path
 
@@ -98,7 +99,7 @@ def test_broken_folders_are_skipped_by_name_and_the_rest_work(tmp_path: Path, ca
         add_skill(skills, name, manifest, handler, **files)
     (skills / "empty").mkdir()
     with running(tmp_path, skills_dir=skills) as client:
-        assert client.get("/api/health").status_code == 200
+        assert client.get("/api/health").status_code == 503  # one of them is a failed migration
         assert say(client, "note still works")["status"] == "ok"
         assert {info.skill for info in client.app.state.skills.actions()} == {"clock", "notes"}  # type: ignore[attr-defined]
         assert query(client, "SELECT name FROM sqlite_master WHERE name = 't'") == []  # rolled back
@@ -147,6 +148,7 @@ def test_a_migration_newer_than_the_skill_skips_it(tmp_path: Path) -> None:
         db = client.app.state.db  # type: ignore[attr-defined]
         client.portal.call(db.execute, "INSERT INTO schema_migrations VALUES ('notes', 2, 'later')")
     with running(tmp_path) as client:
+        assert client.get("/api/health").status_code == 503  # so that a deploy rolls back
         assert say(client, "note x")["status"] == "unknown"
         assert say(client, "what time is it")["status"] == "ok"
 
@@ -233,3 +235,83 @@ def test_events_run_by_themselves_and_go_to_history(tmp_path: Path, caplog: pyte
         }
         assert client.get("/api/health").status_code == 200
     assert "event-marker" not in caplog.text
+
+
+def test_a_skill_that_fails_to_import_leaves_health_green(tmp_path: Path) -> None:
+    skills = shipped_skills(tmp_path)
+    simple(skills, "raises", "three go", "raise RuntimeError\n")
+    with running(tmp_path, skills_dir=skills) as client:
+        assert client.get("/api/health").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "CREATE TABLE a (x);\nCREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1;\n",  # no END
+        "CREATE TABLE a (x);\nCREATE TABLE b (y",
+        "CREATE TABLE a (x);\nnonsense;",
+    ],
+)
+def test_a_migration_that_fails_part_way_leaves_nothing(tmp_path: Path, sql: str) -> None:
+    folder = tmp_path / "migrations"
+    folder.mkdir()
+    (folder / "0001_start.sql").write_text(sql, encoding="utf-8")
+    connection = connect(tmp_path / "x.db")
+    with pytest.raises(sqlite3.Error):
+        migrate(connection, "x", folder)
+    assert connection.execute("SELECT name FROM sqlite_master WHERE name IN ('a', 'b', 't')").fetchall() == []
+    assert connection.execute("SELECT * FROM schema_migrations").fetchall() == []
+    connection.close()
+
+
+def test_the_users_phrase_wins_over_a_later_built_in(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    skills = shipped_skills(tmp_path)
+    with running(tmp_path, skills_dir=skills) as client:
+        assert client.portal is not None
+        db = client.app.state.db  # type: ignore[attr-defined]
+        insert = "INSERT INTO commands (phrase, phrase_key, skill, action) VALUES ('lights', 'lights', 'clock', 'time')"
+        client.portal.call(db.execute, insert)
+    simple(skills, "lamp", "lights")
+    with running(tmp_path, skills_dir=skills) as client:
+        assert say(client, "lights")["action"] == "clock.time"
+        assert len(query(client, "SELECT * FROM commands WHERE phrase_key = 'lights'")) == 1
+    assert "built_in_phrase_taken skill=lamp action=go" in caplog.text
+
+
+PRIVATE_EVENTS = """
+name: diary
+events:
+  - {name: digest, every_seconds: 1, private: true}
+  - {name: broken, every_seconds: 1, private: true}
+  - {name: summed, every_seconds: 1, private: true}
+"""
+PRIVATE_HANDLER = """
+from core.skills.api import Reply, SkillError
+
+
+async def digest(ctx):
+    return "marker-digest"
+
+
+async def broken(ctx):
+    raise SkillError("marker-broken")
+
+
+async def summed(ctx):
+    return Reply("marker-summed", summary="3 entries")
+"""
+
+
+def test_private_events_store_no_words(tmp_path: Path) -> None:
+    skills = shipped_skills(tmp_path)
+    add_skill(skills, "diary", PRIVATE_EVENTS, PRIVATE_HANDLER)
+    with running(tmp_path, skills_dir=skills) as client:
+        deadline = time.monotonic() + 10
+        while len({row["action"] for row in history(client)}) < 3 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        rows = {(r["action"], r["result"], r["status"], r["heard_text"]) for r in history(client)}
+    assert rows == {
+        ("diary.digest", "(private)", "ok", None),
+        ("diary.broken", "(private)", "error", None),
+        ("diary.summed", "3 entries", "ok", None),
+    }

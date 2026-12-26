@@ -1,10 +1,11 @@
 import asyncio
 import logging
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 
-from core.context import HttpClient, SafeLogger, ServiceError, ServiceOffline, ServiceTimeout
+from core.context import HttpClient, SafeLogger, ServiceError, ServiceOffline, ServiceTimeout, iso_utc
 from core.text import normalize, words
 
 
@@ -75,7 +76,16 @@ async def test_failures_become_service_errors(answer: object, error: type[Servic
 
 def test_normalize() -> None:
     assert normalize("  What   IS the Date?! ") == "what's the date"
-    assert normalize("Read, my last-note.") == "read my lastnote"
+    assert normalize("Read, my last-note.") == "read my last note"
     assert normalize("'quoted' don\u2019t") == "quoted don't"
+    assert normalize("Jarvis,note C++ 5:30") == "jarvis note c 5 30"
+    assert normalize("''' a' 'b") == "a b"
     assert normalize("...") == ""
-    assert [(w.norm, w.start, w.end) for w in words("a - B!")] == [("a", 0, 1), ("b", 4, 6)]
+    assert [(w.norm, w.start, w.end) for w in words("a - B!")] == [("a", 0, 1), ("b", 4, 5)]
+
+
+def test_times_are_whole_seconds_so_text_order_is_time_order() -> None:
+    early = iso_utc(datetime(2027, 1, 1, 4, 30, 0, 999_999, tzinfo=UTC))
+    late = iso_utc(datetime(2027, 1, 1, 4, 30, 1, tzinfo=UTC))
+    assert (early, late) == ("2027-01-01T04:30:00Z", "2027-01-01T04:30:01Z")
+    assert early < late
