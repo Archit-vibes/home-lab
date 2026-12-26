@@ -2,6 +2,9 @@
 *
 !core
 !config
+!skills
+!personalities
+!integrations
 !web
 !requirements-speech.lock
 web/node_modules
@@ -13,3 +16,11 @@ web/dist
 **/*.test.tsx
 **/.env
 **/.env.*
+**/*.pem
+**/*.key
+**/*token*.json
+**/credentials*.json
+**/client_secret*.json
+**/*.db
+**/*.db-*
+**/*.sqlite*
