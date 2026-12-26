@@ -1,0 +1,281 @@
+"""Start, stop and kill a real server process, and talk to it over HTTP and WebSocket."""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import shutil
+import socket
+import sqlite3
+import struct
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from contextlib import ExitStack, closing, suppress
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+import httpx
+import yaml
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import ClientConnection, connect
+
+from core.config import ROOT
+
+LAB = Path(__file__).resolve().parent / "lab"
+WAIT = 30.0  # only how long a failing test takes; nothing waits this long when it passes
+
+
+def wait_until(condition: Callable[[], object], what: str) -> None:
+    deadline = time.monotonic() + WAIT
+    while not condition():
+        assert time.monotonic() < deadline, f"gave up waiting until {what}"
+        time.sleep(0.01)
+
+
+def reset(connection: socket.socket) -> None:
+    """Close with a TCP reset, as a lost network looks to the server."""
+    connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+    with suppress(OSError):
+        connection.shutdown(socket.SHUT_RD)  # wakes a thread reading from it
+    connection.close()
+
+
+class Socket:
+    """A browser's WebSocket, in short."""
+
+    def __init__(self, connection: ClientConnection) -> None:
+        self.connection = connection
+
+    def send(self, type: str, **fields: Any) -> None:
+        self.connection.send(json.dumps({"type": type, **fields}))
+
+    def receive(self, timeout: float = WAIT) -> dict[str, Any]:
+        message = self.connection.recv(timeout=timeout)
+        assert isinstance(message, str)
+        body: dict[str, Any] = json.loads(message)
+        return body
+
+    def say(self, id: str, text: str) -> None:
+        self.send("text", id=id, text=text)
+
+    def ask(self, id: str, text: str) -> dict[str, Any]:
+        """Send a typed command and wait for its own answer."""
+        self.say(id, text)
+        answer = self.receive()
+        assert (answer["type"], answer["id"]) == ("result", id), answer
+        return answer
+
+    def alive(self) -> bool:
+        self.send("ping")
+        return self.receive() == {"type": "pong"}
+
+    def close_code(self) -> int:
+        try:
+            message = self.connection.recv(timeout=WAIT)
+        except ConnectionClosed as closed:
+            assert closed.rcvd is not None, "the connection was cut without a close code"
+            return closed.rcvd.code
+        raise AssertionError(f"not closed: {message!r}")
+
+    def cut(self) -> None:
+        """Lose the connection the hard way: no closing handshake, a TCP reset."""
+        reset(self.connection.socket)
+
+
+class Server:
+    """One data folder and the process serving it. The process may be stopped or killed and started again."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.data_dir = folder / "data"
+        self.skills_dir = folder / "skills"
+        self.personalities_dir = folder / "personalities"
+        self.gates = folder / "gates"
+        self.log_file = folder / "server.log"
+        self.config: dict[str, Any] = {"skills": {"lab": {"gates": str(self.gates)}}}
+        self.port = 0
+        self._process: subprocess.Popen[bytes] | None = None
+        self._http: httpx.Client | None = None
+        self._sockets = ExitStack()
+        folder.mkdir(exist_ok=True)
+        self.gates.mkdir()
+        ignored = shutil.ignore_patterns("tests", "__pycache__")
+        shutil.copytree(ROOT / "skills", self.skills_dir, ignore=ignored)
+        shutil.copytree(LAB, self.skills_dir / "lab", ignore=ignored)
+        shutil.copytree(ROOT / "personalities", self.personalities_dir)
+
+    # The process
+
+    def start(self) -> Server:
+        self._launch([sys.executable, "-m", "tests.integration.serve"])
+        assert self._process is not None and self._process.stdout is not None
+        line = self._process.stdout.readline().strip()  # empty when the process ended instead
+        assert line, f"the server did not start:\n{self.log()}"
+        self._listen_on(int(line))
+        return self
+
+    def start_entry_point(self) -> Server:
+        """The command of the Dockerfile: shipped skills and personalities, and a port chosen beforehand."""
+        for _ in range(5):  # another program may take the free port first
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+            version = secrets.token_hex(8)  # tells this server from any other on the port
+            options = ["--factory", "--host", "127.0.0.1", "--port", str(port), "--workers", "1", "--no-access-log"]
+            self._launch(
+                [sys.executable, "-m", "uvicorn", "core.main:build_app", *options],
+                JARVIS_SITE_ORIGIN=f"http://127.0.0.1:{port}",
+                JARVIS_VERSION=version,
+            )
+            self._listen_on(port)
+            wait_until(partial(self._ended_or_answers, version), "the server answered or ended")
+            if not self._ended():
+                return self
+            self._forget()
+        raise AssertionError(f"the server did not start:\n{self.log()}")
+
+    def _ended(self) -> bool:
+        return self._process is None or self._process.poll() is not None
+
+    def _ended_or_answers(self, version: str) -> bool:
+        if self._ended():
+            return True
+        try:
+            health = self.http.get("/api/health", timeout=5)
+        except httpx.TransportError:
+            return False
+        return bool(health.json() == {"status": "ok", "version": version})
+
+    def _listen_on(self, port: int) -> None:
+        self.port = port
+        self._http = httpx.Client(base_url=self.origin, headers={"Origin": self.origin}, timeout=WAIT, trust_env=False)
+
+    def _launch(self, command: list[str], **extra: str) -> None:
+        assert self._process is None, "already running"
+        config_file = self.folder / "jarvis.yaml"
+        config_file.write_text(yaml.safe_dump(self.config), encoding="utf-8")
+        env = {name: value for name, value in os.environ.items() if not name.startswith("JARVIS_")}
+        env |= {
+            "JARVIS_DATA_DIR": str(self.data_dir),
+            "JARVIS_CONFIG": str(config_file),
+            "TEST_SKILLS_DIR": str(self.skills_dir),
+            "TEST_PERSONALITIES_DIR": str(self.personalities_dir),
+            "TEST_WEB_DIR": str(self.folder / "no-web"),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            **extra,
+        }
+        with self.log_file.open("ab") as log:
+            self._process = subprocess.Popen(
+                command, cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log
+            )
+
+    def stop(self) -> int:
+        """Shut down the orderly way and give the exit code."""
+        self.begin_stop()
+        return self.finish_stop()
+
+    def begin_stop(self) -> None:
+        assert self._process is not None and self._process.stdin is not None
+        self._process.stdin.close()
+
+    def finish_stop(self) -> int:
+        assert self._process is not None
+        code = self._process.wait(WAIT)
+        self._forget()
+        return code
+
+    def kill(self) -> None:
+        """End the process at once, as a power cut or `docker kill` would."""
+        assert self._process is not None
+        self._process.kill()
+        self._process.wait(WAIT)
+        self._forget()
+
+    def restart(self) -> None:
+        self.kill()
+        self.start()
+
+    def close(self) -> None:
+        """For the fixture: leave nothing running, whatever happened."""
+        if self._process is not None:
+            self.kill()
+
+    def _forget(self) -> None:
+        assert self._process is not None and self._process.stdout is not None and self._process.stdin is not None
+        self._process.stdin.close()
+        # On Windows the venv's python.exe is a parent of the real one: the pipe ends when both are gone.
+        self._process.stdout.read()
+        self._process.stdout.close()
+        self._process = None
+        self._sockets.close()
+        if self._http:
+            self._http.close()
+
+    # Talking to it
+
+    @property
+    def origin(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    @property
+    def http(self) -> httpx.Client:
+        assert self._http is not None
+        return self._http
+
+    def socket(self, *, origin: str | None = "", headers: dict[str, str] | None = None) -> Socket:
+        """Closed with the server at the latest. `origin=None` sends none."""
+        connecting = connect(
+            f"ws://127.0.0.1:{self.port}/api/ws",
+            origin=self.origin if origin == "" else origin,  # type: ignore[arg-type]
+            additional_headers=headers,
+            open_timeout=WAIT,
+            close_timeout=WAIT,
+            proxy=None,
+            max_size=None,
+        )
+        return Socket(self._sockets.enter_context(connecting))
+
+    def say(self, text: str) -> dict[str, Any]:
+        response = self.http.post("/api/command", json={"text": text})
+        assert response.status_code == 200, response.text
+        body: dict[str, Any] = response.json()
+        return body
+
+    def confirm(self, id: str, answer: str = "yes") -> httpx.Response:
+        return self.http.post("/api/confirm", json={"id": id, "answer": answer})
+
+    # Slow handlers: the lab skill waits at a gate until the test opens it
+
+    def reached(self, name: str) -> None:
+        wait_until((self.gates / f"{name}.reached").exists, f"the handler reached the gate {name}")
+
+    def open(self, name: str) -> None:
+        (self.gates / f"{name}.open").touch()
+
+    # What is on disk
+
+    def rows(self, sql: str) -> list[tuple[Any, ...]]:
+        with closing(sqlite3.connect(self.data_dir / "jarvis.db", timeout=WAIT)) as database:
+            return database.execute(sql).fetchall()
+
+    def notes(self) -> list[str]:
+        return [text for (text,) in self.rows("SELECT text FROM notes ORDER BY id")]
+
+    def runs(self, name: str) -> list[str]:
+        """The stages the lab skill recorded for `name`, oldest first."""
+        return [stage for (found, stage) in self.rows("SELECT name, stage FROM lab_runs ORDER BY id") if found == name]
+
+    def history(self) -> list[tuple[Any, ...]]:
+        """(heard_text, action, result, status, source), oldest first."""
+        return self.rows("SELECT heard_text, action, result, status, source FROM history ORDER BY id")
+
+    def assert_intact(self) -> None:
+        assert self.rows("PRAGMA integrity_check") == [("ok",)]
+        assert self.rows("PRAGMA foreign_key_check") == []
+
+    def log(self) -> str:
+        return self.log_file.read_text(encoding="utf-8", errors="replace") if self.log_file.exists() else ""

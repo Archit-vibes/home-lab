@@ -1,0 +1,27 @@
+name: lab
+actions:
+  slow:
+    params: [name]
+    phrases: ["slow {name}"]
+  halves:
+    params: [name]
+    phrases: ["halves {name}"]
+  launch:
+    params: [name]
+    phrases: ["launch {name}"]
+    confirm: true
+  ponder:
+    params: [name]
+    phrases: ["ponder {name}"]
+    confirm: true
+  fetch:
+    params: [name]
+    phrases: ["fetch {name}"]
+  crash:
+    params: [text]
+    phrases: ["crash {text}"]
+  impatient:
+    params: [name]
+    phrases: ["impatient {name}"]
+  who:
+    phrases: ["who answers"]
