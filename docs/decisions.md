@@ -12,6 +12,8 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | C-03 | 0 | First smart devices | WiZ colour bulb and 16 A plug | WiZ tunable-white tube light and one plug, both simulated | Archit | Change the simulator's device profile |
 | C-04 | 0 | Name in typed commands | "The phrase must begin with a personality's name" | Required when speaking, optional when typing | Archit | One check in the matcher |
 | C-05 | 0 | Unclear command | "Offers the closest command or asks for a repeat" | Run nothing and suggest the closest command | Archit | Matcher reply text |
+| C-06 | 0 | PIN (G-35) | "Suggested, for later", though phase 4 also lists it | Built now as the backup unlock | Archit | Turn the PIN route off |
+| C-07 | 0 | First run on the ProBook (G-34) | End of phase 1 | Wave 4. Nothing without an unlock is served to other devices before then | Archit | Deploy earlier |
 
 ## Decisions
 
@@ -21,6 +23,44 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | D-002 | 0 | Which commit agent worktrees start from | Remote default branch / local HEAD | Local HEAD (`worktree.baseRef: head`) | Nothing is pushed yet, so the remote has no code | top orchestrator | top orchestrator | Remove it from `.claude/settings.json` |
 | D-003 | 0 | Which email goes on commits in a public repo | Global git email / GitHub no-reply address | No-reply address, for this repo only | Keeps a work email out of public history | top orchestrator | top orchestrator | `git config --local --unset user.email` |
 | D-004 | 0 | Agents did not get `CLAUDE.md` automatically in the chain test | Copy the rules into every agent file / tell each agent to read the file first | Read the file first | One copy of the rules to maintain | build orchestrator raised it | top orchestrator | Edit the first line of each agent file |
+| D-005 | 0 | G-01 Where Google sign-in tokens live | Token file in the data volume / `.env` / database | Token file in the data volume, left out of git and of database backups | The app should not rewrite `.env`, and backups leave the machine | accuracy agent | top orchestrator | Easy: move the file |
+| D-006 | 0 | G-02 Mail and event text in history | Store a neutral summary / store everything | A skill can mark a reply private; history keeps only a summary | Fetched, not copied; history is backed up | accuracy agent | top orchestrator | Easy in code; old backups keep what they had |
+| D-007 | 0 | G-03 Transcript of a rejected voice | Keep only "rejected" / keep the text | Keep only "rejected" | It is another person's speech | accuracy agent | top orchestrator | Easy |
+| D-008 | 0 | G-04 How a yes is given | Spoken without a name / name required / tap | Tap Yes or No, type it, or say it with or without a name. The question expires after 60 s and any other input cancels it. A spoken answer must pass the voice check; if the clip is too short to check, nothing is saved and Jarvis asks for a tap or a longer answer | A lone "yes" may be too short to recognise a voice reliably | accuracy agent | top orchestrator | Easy: matcher and config |
+| D-009 | 0 | G-05 First enrolment | PIN set in the server terminal first / first visitor enrols | PIN from the terminal first. Only health, static files and the unlock routes work without a session | Otherwise any device on the network could become the owner | accuracy agent | top orchestrator | Medium |
+| D-010 | 0 | G-06 What counts as use for the 20 minutes | Commands and clicks that act / any request | Commands and clicks that act. Background refresh and rejected clips don't count | An open dashboard would never lock | accuracy agent | top orchestrator | Easy |
+| D-011 | 0 | G-07 Does "no core changes" cover the web pages | Skill screens may live in `web/` / plug-in screens | Skill screens may live in `web/`; `core/` never changes, and a skill without its own screen needs no change anywhere else | Plug-in screens are a large design nobody asked for | accuracy agent | top orchestrator | Medium |
+| D-012 | 0 | G-08 PIN rules | 6+ digits, 5 tries, 15-minute lock / 4 digits | 6+ digits, 5 tries, then a 15-minute lock that the terminal can clear | Cheap and strong enough | accuracy agent | top orchestrator | Easy: config |
+| D-013 | 0 | G-09 Built-in phrases after a restart | Seed once and keep edits / reseed every start | Seed once and keep edits; duplicates are refused with a message | Otherwise edits on the website are lost | accuracy agent | top orchestrator | Medium: schema |
+| D-014 | 0 | G-10 Time zone | Git config file / read from the host | Git config file | Same on both machines; the design doc already shows the country | accuracy agent | top orchestrator | Easy |
+| D-015 | 0 | G-11 Days and times understood | Fixed list, ask when unclear / guess | The list in G-11. A bare "5" asks for am or pm, and a past time is refused | No silent guesses | accuracy agent | top orchestrator | Easy |
+| D-016 | 0 | G-12 Event length and calendar | 60 minutes on the main calendar / ask each time | 60 minutes on the main calendar, stated when asking for the yes | Usual default | accuracy agent | top orchestrator | Easy |
+| D-017 | 0 | G-13 What "exactly as said" means | Drop one final full stop from speech / keep it | Typed text loses only outer spaces; speech also loses one final full stop | Matches the "call Yuki" example | accuracy agent | top orchestrator | Easy |
+| D-018 | 0 | G-14 When a match is unsure | Cutoff and margin in config / fixed in code | Cutoff and margin over second best, in config, tuned on a fixed list of right and wrong inputs | Measurable and adjustable | accuracy agent | top orchestrator | Easy |
+| D-019 | 0 | G-15 "read my notes" | 5 newest and the total / all | 5 newest and the total; the site shows the rest | All is too long to listen to | accuracy agent | top orchestrator | Easy |
+| D-020 | 0 | G-16 Mail access | `gmail.metadata` / `gmail.readonly` | `gmail.metadata`, 5 newest unread in the inbox and the total. Builder must confirm in current docs that it can list unread mail | Cannot read mail bodies, which Jarvis does not need | accuracy agent | top orchestrator | Easy, but needs a new sign-in |
+| D-021 | 0 | G-17 "Hey Jarvis" | Name must come first / allow "hey" | Name must come first | The prompt says at the start | accuracy agent | top orchestrator | Easy |
+| D-022 | 0 | G-18 Loading and checking personalities | At restart / live | At restart. Names that sound too alike, or equal a command's first word, are refused with a clear message | Same as skills | accuracy agent | top orchestrator | Easy |
+| D-023 | 0 | G-19 Active personality | One for all devices / per device | One stored setting that survives a restart | Matches the design's settings table | accuracy agent | top orchestrator | Easy |
+| D-024 | 0 | G-21 Skill events | Scheduler and contract only / push to the page | Scheduler and contract only; results go to history | Push belongs to the extras | accuracy agent | top orchestrator | Easy |
+| D-025 | 0 | G-22 Which machine the graphs show | Host / container | Host CPU and memory, and the disk holding the data | "Server graphs" | accuracy agent | top orchestrator | Easy |
+| D-026 | 0 | G-23 Extra wordings | Only the design's "write down {text}" / more | Only that one, plus both apostrophe styles and "what is" for "what's" | The command list stays basic | accuracy agent | top orchestrator | Easy |
+| D-027 | 0 | G-24 Input limits | 30 s, 5 MB, 2,000 characters / none | 30 s, 5 MB, 2,000 characters, in config | Protects the 4 GB limit | accuracy agent | top orchestrator | Easy |
+| D-028 | 0 | G-26 Dimming and fans | On and off only / more commands | On and off only; the fan uses a test device | Not in the starter commands | accuracy agent | top orchestrator | Easy |
+| D-029 | 0 | G-27 Slow services | 10 s / longer | 10 s per outside call, in config | Keeps replies responsive | accuracy agent | top orchestrator | Easy |
+| D-030 | 0 | G-28 Double calendar events | Send our own event ID / only warn | Send our own event ID, so a retry cannot create a second event | Small effort | accuracy agent | top orchestrator | Easy |
+| D-031 | 0 | G-29 What the 1.5 s target measures | Server side / phone to ear | End of clip to first audio ready, median, local commands with Piper, on the ProBook. Phone time and outside services are reported separately | Same method as the design's 1.04 s | accuracy agent | top orchestrator | Easy: measure again |
+| D-032 | 0 | G-30 Does Home Assistant count in the limits | Yes / no | Yes: all app containers together get 4 cores and 4 GB. Simulators don't count | "The whole app" | accuracy agent | top orchestrator | Easy |
+| D-033 | 0 | G-31 Home Assistant networking | Bridge network / host network | Bridge network, port on 127.0.0.1, WiZ devices added by IP address. Try it early with the simulator | Keeps the 127.0.0.1 rule | accuracy agent | top orchestrator | Medium |
+| D-034 | 0 | G-32 GitHub account | Record it / leave it | Agents never push and never change git identity; only the top orchestrator pushes, as Archit-vibes | Later agents don't see the chat | accuracy agent | top orchestrator | Easy |
+| D-035 | 0 | G-33 Face model licence | Check, then keep InsightFace / another model | Keep InsightFace for now. The builder checks and records the licence before use, and never commits or ships the model. If it does not allow personal use, send it back up | Design doc's pick | accuracy agent | top orchestrator | Medium: enrol again |
+
+## Still open
+
+| Item | Needs | When |
+| --- | --- | --- |
+| G-20 Pass level for real voice, face and name tests. Working value: 9 of 10 for Archit, 0 of 10 for others | Archit's confirmation | Before the tests with real people |
+| G-25 Google sign-in may expire after 7 days while the app is in testing mode | Check of current Google docs, then Archit's choice | Before real Google access |
 
 ## Model licences
 
