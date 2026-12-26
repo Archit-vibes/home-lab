@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import inspect
 import threading
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +17,8 @@ from core.models import Audio, Embedding, FaceError, ModelUnavailable
 
 FACE_MODEL_ID = "sface_2021dec"
 SPEAKER_MODEL_ID = "resemblyzer-0.1.4"
+# `resemblyzer/pretrained.pt` of the pinned wheel.
+SPEAKER_WEIGHTS_SHA256 = "39373b86598fa3da9fcddee6142382efe09777e8d37dc9c0561f41f0070f134e"
 # YuNet finds faces of about 10 to 300 pixels, so a large photo is shrunk first; a face that fills it is looked for
 # again in a smaller copy.
 _DETECT_SIDES = (640, 320)
@@ -85,6 +90,21 @@ class SFace:
         raise FaceError(0)
 
 
+def _encoder(torch: Any, encoder: Any) -> Any:
+    """The wheel's weights are in PyTorch's pre-1.6 format, which `torch.load` now refuses to read unless it is told
+    that the file is trusted. So it is checked by its hash first, and only this one load is told."""
+    weights = Path(inspect.getfile(encoder)).with_name("pretrained.pt")
+    with weights.open("rb") as handle:
+        if hashlib.file_digest(handle, "sha256").hexdigest() != SPEAKER_WEIGHTS_SHA256:
+            raise ModelUnavailable("the speaker model's weights are not the expected file")
+    load = torch.load
+    torch.load = partial(load, weights_only=False)
+    try:
+        return encoder("cpu", verbose=False, weights_fpath=weights)
+    finally:
+        torch.load = load
+
+
 class Resemblyzer:
     """The speaker encoder, with the weights that come in its wheel."""
 
@@ -104,7 +124,7 @@ class Resemblyzer:
             except ImportError as exc:
                 raise ModelUnavailable("the speaker model packages are not installed") from exc
             torch.set_num_threads(1)
-            self._loaded = (VoiceEncoder("cpu", verbose=False), preprocess_wav)
+            self._loaded = (_encoder(torch, VoiceEncoder), preprocess_wav)
             return self._loaded
 
     def embed(self, audio: Audio) -> Embedding:

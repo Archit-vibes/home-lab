@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from pydantic import ValidationError
 
 from core import auth, images
-from core.auth import fetch
+from core.auth import fetch, models
 from core.auth.models import Resemblyzer, SFace
 from core.config import Config
 from core.models import ModelUnavailable
@@ -84,3 +86,42 @@ def test_a_minimum_above_its_maximum_is_refused(section: dict[str, object]) -> N
 
 def test_equal_minimum_and_maximum_are_fine() -> None:
     Config.model_validate({"face": {"min_photos": 5, "max_photos": 5}})
+
+
+def test_other_weights_are_never_unpickled(tmp_path: Path) -> None:
+    (tmp_path / "pretrained.pt").write_bytes(b"not the pinned file")
+
+    def unreachable(*args: object, **kwargs: object) -> None:
+        raise AssertionError("loaded")
+
+    encoder = type("Encoder", (), {})
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(inspect, "getfile", lambda _: str(tmp_path / "voice_encoder.py"))
+        with pytest.raises(ModelUnavailable):
+            models._encoder(SimpleNamespace(load=unreachable), encoder)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_torch_load_is_put_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: bool) -> None:
+    (tmp_path / "pretrained.pt").write_bytes(b"weights")
+    monkeypatch.setattr(models, "SPEAKER_WEIGHTS_SHA256", hashlib.sha256(b"weights").hexdigest())
+    monkeypatch.setattr(inspect, "getfile", lambda _: str(tmp_path / "voice_encoder.py"))
+    told: list[object] = []
+
+    def load(path: str, weights_only: bool = True) -> None:
+        told.append(weights_only)
+
+    torch = SimpleNamespace(load=load)
+
+    def encoder(device: str, verbose: bool, weights_fpath: Path) -> str:
+        torch.load(str(weights_fpath))
+        if fails:
+            raise RuntimeError("broken")
+        return device
+
+    if fails:
+        with pytest.raises(RuntimeError):
+            models._encoder(torch, encoder)
+    else:
+        assert models._encoder(torch, encoder) == "cpu"
+    assert told == [False] and torch.load is load
