@@ -10,13 +10,19 @@ from typing import Any
 
 from rapidfuzz import fuzz
 
-from core.matcher.daytime import RELATIVE_DAYS, DayTimeError, parse_day, parse_time
+from core.matcher.daytime import PASSED, RELATIVE_DAYS, DayTimeError, parse_day, parse_time, passed
 from core.matcher.phrases import Phrase
 from core.text import Word
 
-# Marks attached to the fixed word before, then marks standing alone. ".env", "-5" and "(x)" keep theirs.
+# Placeholders that are kept as written: the fixed words around them must be exact (D-053), and marks
+# standing apart belong to them (D-054).
+FREE_TEXT = frozenset({"text", "event"})
+# Marks attached to the fixed word before. ".env", "-5" and "(x)" keep theirs.
+_ATTACHED = re.compile(r"^[,.:;!?\-\u2013\u2014]*")
+# For the other placeholders, marks standing alone go too.
 _LEADING_SEPARATORS = re.compile(r"^[,.:;!?\-\u2013\u2014]*(?:\s+[,.:;!?\-\u2013\u2014]+(?=\s))*")
 _TRAILING_SEPARATORS = ",:;-\u2013\u2014 \t\r\n"
+_APART_AT_END = re.compile(r"\s[,.:;!?\-\u2013\u2014]+\s+$")
 
 
 @dataclass(frozen=True)
@@ -87,7 +93,8 @@ def _placements(phrase: Phrase, said: Sequence[str]) -> Iterator[tuple[int, ...]
 def _contents(phrase: Phrase, starts: tuple[int, ...], words: Sequence[Word], text: str) -> list[str] | None:
     """What each placeholder covers, cut from the original text. None when one would be empty.
 
-    The punctuation that separates it from a fixed word is left out: "note: x" and "note - x" give "x".
+    Punctuation attached to a fixed word is left out: "note: x" gives "x". Marks with a space on both
+    sides stay in free text ("note - x" gives "- x") and are left out of everything else.
     """
     contents = []
     for index in range(len(phrase.slots)):
@@ -95,9 +102,10 @@ def _contents(phrase: Phrase, starts: tuple[int, ...], words: Sequence[Word], te
         following = starts[index + 1]
         end = words[following].start if phrase.fixed[index + 1] else len(text)
         content = text[words[end_of_fixed - 1].end if end_of_fixed else 0 : end]
+        free = phrase.slots[index] in FREE_TEXT
         if end_of_fixed:
-            content = _LEADING_SEPARATORS.sub("", content)
-        if phrase.fixed[index + 1]:
+            content = (_ATTACHED if free else _LEADING_SEPARATORS).sub("", content)
+        if phrase.fixed[index + 1] and not (free and _APART_AT_END.search(content)):
             content = content.rstrip().rstrip(_TRAILING_SEPARATORS)
         content = content.strip()
         if not content:
@@ -115,8 +123,8 @@ def _read_args(raw: dict[str, str], now: datetime) -> tuple[dict[str, Any], str 
             args["day"] = parse_day(raw["day"], now.date(), args.get("time"), now)
     except DayTimeError as exc:
         return {}, str(exc)
-    if "day" in args and "time" in args and datetime.combine(args["day"], args["time"], now.tzinfo) <= now:
-        return {}, "That time has already passed."
+    if passed(args, now):
+        return {}, PASSED
     return args, None
 
 
@@ -144,8 +152,9 @@ def _candidate(
         fixed = [word for group in phrase.fixed for word in group]
         taken = [said[start + i] for start, group in zip(starts, phrase.fixed, strict=True) for i in range(len(group))]
         eligible, exact, score = _compare(fixed, taken)
-        if phrase.fixed_count == 1:  # one word is too little to guess from: "not sure" is not "note"
-            eligible = exact
+        # One word is too little to guess from ("not sure" is not "note"), and a guess must not save words (D-053).
+        if phrase.fixed_count == 1 or FREE_TEXT.intersection(phrase.slots):
+            eligible = eligible and exact
         if phrase.fixed[-1] and starts[-1] + len(phrase.fixed[-1]) != len(said):
             eligible, exact = False, False  # words nothing takes: never a match
         args, error = _read_args(preset | dict(zip(phrase.slots, contents, strict=True)), now)

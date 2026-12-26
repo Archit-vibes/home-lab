@@ -54,5 +54,10 @@ def words(text: str) -> list[Word]:
     return found
 
 
+def encodable(text: str) -> str:
+    """`text` with each lone surrogate (half a character, which JSON allows) replaced, so it can be stored and sent."""
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 def normalize(text: str) -> str:
     return " ".join(word.norm for word in words(text))

@@ -16,10 +16,11 @@ from core.config import Config
 from core.context import Clock, SafeLogger, iso_utc
 from core.db import Database
 from core.matcher import BadArgs, Match, Matcher, Suggestion
+from core.matcher.daytime import PASSED, passed
 from core.personalities import Personalities, Personality
 from core.skills import Skills
 from core.skills.api import PRIVATE, Reply, SkillError
-from core.text import normalize, words
+from core.text import encodable, normalize, words
 
 NOT_UNDERSTOOD = "Sorry, I didn't understand that."
 NOTHING_TO_CONFIRM = "There is nothing to confirm."
@@ -79,6 +80,7 @@ class _Pending:
     confirm: PendingConfirm
     command: _Command
     asked_at: datetime
+    matched: dict[str, Any]  # the arguments as matched; the question may have replaced those in `command`
 
 
 @dataclass(frozen=True)
@@ -289,6 +291,8 @@ class Pipeline:
             )
         if not yes:
             return await self._finish(turn, "cancelled", Reply(CANCELLED), action=action, template=template)
+        if passed(pending.matched, self._clock.now()):  # it was ahead when asked (D-015)
+            return await self._finish(turn, "error", Reply(PASSED), action=action, template=template)
         return await self._execute(turn, command, confirmed=True)
 
     async def _execute(self, turn: _Turn, command: _Command, *, confirmed: bool) -> CommandResult:
@@ -308,8 +312,8 @@ class Pipeline:
                 expires = self._clock.utcnow() + timedelta(seconds=self._config.confirm.expires_seconds)
                 pending = PendingConfirm(secrets.token_urlsafe(16), expires)
                 asked = _Command(skill, name, question.args, command.phrase)
-                self._pending[turn.session.id] = _Pending(pending, asked, self._clock.utcnow())
-                reply = Reply(question.question)
+                self._pending[turn.session.id] = _Pending(pending, asked, self._clock.utcnow(), command.args)
+                reply = Reply(encodable(question.question))
                 return await self._finish(turn, "confirm", reply, action=action, template=template, confirm=pending)
             reply = await self._skills.run(skill, name, command.args, context)
         except Exception as exc:
@@ -340,21 +344,22 @@ class Pipeline:
         `unheard`: keep no words of the input.
         """
         private = template is not None
+        text = encodable(reply.text)  # a skill's text may come from an outside service
         await history.add(
             self._db,
             self._clock,
             heard=template if private else None if unheard else turn.heard,
             action=action,
-            result=(reply.summary or PRIVATE) if private else reply.text,
+            result=(reply.summary or PRIVATE) if private else text,
             status=status,
             source=turn.source,
         )
         return CommandResult(
             status,
-            reply.text,
+            text,
             turn.personality.id,
             action=action,
-            heard=turn.heard,
+            heard=encodable(turn.heard),
             suggestion=suggestion,
             confirm=confirm,
             fixed=reply.fixed and not private,

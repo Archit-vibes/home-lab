@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 
 from core.errors import ApiError
 from core.pipeline import ConfirmationNotFound, Pipeline
+from core.text import encodable
 
 router = APIRouter()
 
@@ -36,6 +37,8 @@ async def command(body: CommandBody, request: Request) -> dict[str, Any]:
     state = request.app.state
     if len(body.text) > state.settings.config.limits.text_chars:
         raise ApiError("too_large", "That is too long.")
+    if encodable(body.text) != body.text:
+        raise ApiError("bad_request", "That text has a broken character in it.")
     pipeline: Pipeline = state.pipeline
     result = await pipeline.run_text(body.text, source="typed", session=request.state.session)
     return result.to_json()

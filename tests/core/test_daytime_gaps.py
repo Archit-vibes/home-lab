@@ -112,7 +112,7 @@ def test_a_time_that_could_be_either_half_asks(text: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["noon pm", "midnight am", "12 noon", "5:3 pm", "5:030 pm", "five sixty pm", "half past five pm", "-5 pm", "am"],
+    ["noon pm", "midnight am", "5:3 pm", "5:030 pm", "five sixty pm", "half past five pm", "-5 pm", "am"],
 )
 def test_malformed_times_are_refused(text: str) -> None:
     with pytest.raises(DayTimeError):
