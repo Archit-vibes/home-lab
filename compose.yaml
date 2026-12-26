@@ -1,0 +1,35 @@
+# docs/contracts.md section 13. Publish on 127.0.0.1 only.
+name: jarvis
+
+services:
+  jarvis:
+    build:
+      context: .
+      args:
+        JARVIS_VERSION: ${JARVIS_VERSION:-dev}
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - jarvis-data:/data
+      - jarvis-models:/models
+    mem_limit: 3g
+    cpuset: "0-3"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+volumes:
+  jarvis-data:
+  jarvis-models:

@@ -35,3 +35,4 @@ test-results/
 .claude/worktrees/
 .claude/settings.local.json
 .claude/agent-memory-local/
+*.tsbuildinfo

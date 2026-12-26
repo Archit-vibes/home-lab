@@ -1,0 +1,71 @@
+# Lock files are generated from this file; see README.md "Changing a dependency".
+[project]
+name = "jarvis"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "aiosqlite==0.22.1",
+  "apscheduler==3.11.4",
+  "fastapi==0.168.5",
+  "httpx==0.29.0",
+  "numpy==2.5.5",
+  "pydantic==2.14.4",
+  "pyyaml==6.0.5",
+  "rapidfuzz==4.0.1",
+  "tzdata==2026.6",
+  "uvicorn==0.58.0",
+  "websockets==17.4",
+]
+
+[project.optional-dependencies]
+# Installed in the Docker image only. torch comes from the CPU index; resemblyzer's own `webrtcvad`
+# dependency is replaced by webrtcvad-wheels (docs/research/wave-0.md section 5).
+speech = [
+  "ctranslate2==4.9.5",
+  "faster-whisper==1.2.1",
+  "kokoro-onnx==0.6.1",
+  "onnxruntime==1.32.0",
+  "piper-tts==1.9.2",
+  "resemblyzer==0.1.4",
+  "torch==2.16.0",
+  "webrtcvad-wheels==2.0.14.post1",
+]
+dev = [
+  "httpx2==2.18.2", # Starlette's TestClient; the app itself uses httpx (contracts section 5)
+  "mypy==2.5.0",
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
+  "pytest-xdist==3.9.0",
+  "ruff==0.17.8",
+  "types-pyyaml==6.0.12.20261226",
+]
+
+[tool.uv]
+# resemblyzer asks for `webrtcvad` (replaced by webrtcvad-wheels) and the obsolete `typing` backport.
+override-dependencies = ["webrtcvad ; sys_platform == 'never'", "typing ; sys_platform == 'never'"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-n 4 --strict-markers --strict-config -m 'not models and not docker'"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["error"]
+markers = [
+  "models: loads real models; run alone",
+  "docker: needs Docker; run alone",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["web", "*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+files = ["core", "scripts", "tests"]
+plugins = ["pydantic.mypy"]

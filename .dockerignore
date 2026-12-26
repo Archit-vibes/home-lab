@@ -1,0 +1,15 @@
+# Only what the image needs is sent to Docker, so secrets and data never can be.
+*
+!core
+!config
+!web
+!requirements-speech.lock
+web/node_modules
+web/dist
+**/__pycache__
+**/*.pyc
+**/tests
+**/*.test.ts
+**/*.test.tsx
+**/.env
+**/.env.*
