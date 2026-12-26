@@ -12,10 +12,11 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Error, Locator, Page, expect
 
+from core.auth import pin
 from core.config import ROOT
-from tests.fakes.app import add_skill, shipped_skills
+from tests.fakes.app import PIN, add_skill, shipped_skills
 
 START_SECONDS = 60
 STOP_SECONDS = 20
@@ -112,6 +113,8 @@ class Site:
 
     def start(self) -> None:
         """Start, or start again on the same port."""
+        if not (self.data / "jarvis.db").exists():  # once: setting it again would end the sessions
+            pin.store(self.data, PIN, 6)
         options = {
             "port": self.port,
             "data": str(self.data),
@@ -180,8 +183,22 @@ class Person:
         self.question = page.get_by_role("group", name="Confirm")
         self.notes = page.get_by_role("region", name="Notes").get_by_role("listitem")
 
-    def open(self, path: str = "") -> None:
+    def open(self, path: str = "", *, signed_in: bool = True) -> None:
+        """Signed in with the PIN first, unless `signed_in` is False."""
+        if signed_in:
+            self.sign_in()
         self.page.goto(self.site.url + path)
+
+    def sign_in(self) -> None:
+        """`POST /api/auth/pin` from this browser window, which keeps the cookie."""
+        url = self.site.url
+        try:
+            if self.page.request.get(url + "api/auth/status").json()["unlocked"]:
+                return
+            origin = {"Origin": url.rstrip("/")}
+            assert self.page.request.post(url + "api/auth/pin", data={"pin": PIN}, headers=origin).ok
+        except Error:
+            pass  # the site is not running: the test is about that
 
     def press(self, target: Locator) -> None:
         if self.phone:
