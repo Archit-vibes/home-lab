@@ -3,7 +3,7 @@
 ## Build
 
 - Chain test: worked ([chain-test.md](chain-test.md)); workers must read `CLAUDE.md` themselves.
-- Done and merged, not pushed: [contracts](../../contracts.md), a runnable skeleton with the secrets check, and
+- Done and merged (not pushed when written; pushed since, see the push log in status.md): [contracts](../../contracts.md), a runnable skeleton with the secrets check, and
   [research](../../research/wave-0.md). Details in [build-orchestrator.md](build-orchestrator.md).
 - Checked on merged `main`: 104 pytest and 6 web tests, 0 failed; lint, types, web build; Docker image built,
   health and page 200; secrets check passed on all history.
