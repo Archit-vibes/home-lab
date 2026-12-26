@@ -17,26 +17,23 @@ secrets script, which cannot be redone (accept as excused). Evidence is in [requ
   wave 0 summary).
 - How: BL-08 4403 on the real server, 4401 with an expiring session patched in at run time (the stub never expires);
   BL-09 with a fake voice gateway patched in (80 frame pairs, 79 switches between two commands, 0 mismatched).
-
 ## New finding
 | ID | Severity | File:line | Problem and smallest fix |
 | --- | --- | --- | --- |
 | AC-16 | low | core/matcher/scoring.py:28 | Typed `note ... and then` stores `and then`; `note - x` stores `x`. R-015 and D-017 say typed text loses only outer spaces; contracts s6 (BL-14) drops separators. Keep marks that have a space on both sides, or record it as a decision and reword R-015. |
 
 ## Built that nobody asked for
-Nothing found that needs a decision. Built earlier than its wave but asked for: name switching, greeting and the
+Nothing that needs a decision. Built earlier than its wave but asked for: name switching, greeting and the
 personality routes (wave 3), day and time parsing, audio decoding, skill events (wave 2).
 
-## Also changed
 R-193, R-206, R-161 reworded for D-051; R-108, R-152 for D-052; G-36 to G-42 moved to decided (D-037 to D-043).
-
 ## Commands
 - `check.py`: passed, 597 pytest, 61 web tests, 0 failed. `check_secrets.py --all` on the repo: passed.
 - Own servers 8401-8407 on a clone in `logs/w1q-acc/clone` (all stopped); Edge headless with playwright-core;
   own compose project `w1qacc` on 8408 (container, volumes and image removed; build cache left).
 - Throwaway repo for the secrets check: every planted case flagged, long lines included in a 0.7 s run.
-
 ## Not tested
 iPhone, Safari, ProBook, native Linux Docker host, voice and face models, any outside service (none used in wave 1),
-cron events (interval events only), README on a clean machine. Other agents were editing tests and dependency files in
+cron events (interval events only), README on a clean machine. Commit 097b0b5 (browser tests, after my run) reports
+7 failures, TF-01 and TF-02, which I did not recheck. Other agents were editing tests and dependency files in
 the main checkout while I worked; product evidence comes from my clone of `179e4f0`.
