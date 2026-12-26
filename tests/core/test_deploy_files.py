@@ -25,6 +25,30 @@ def test_dockerfile_pins_images_and_drops_root() -> None:
     assert re.findall(r"^USER (\S+)", text, re.MULTILINE) == ["jarvis"]
 
 
+def test_image_holds_every_part_of_the_app_and_logs_no_requests() -> None:
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    for folder in ("core", "config", "skills", "personalities", "integrations"):
+        assert f"COPY {folder}/ {folder}/" in text
+        assert f"!{folder}" in ignore
+    assert '"--no-access-log"' in text.splitlines()[-1]
+
+
+def test_nothing_is_served_beyond_this_machine() -> None:
+    """R-203: until unlock exists no port leaves 127.0.0.1 and nothing turns on Tailscale Serve."""
+    composes = sorted(ROOT.glob("*compose*.y*ml"))
+    assert composes
+    for path in composes:
+        for service in yaml.safe_load(path.read_text(encoding="utf-8"))["services"].values():
+            assert service.get("network_mode") != "host", path.name
+            for port in service.get("ports", []):
+                assert str(port).startswith("127.0.0.1:"), (path.name, port)
+    scripts = [path for path in (ROOT / "scripts").rglob("*") if path.is_file() and path.suffix != ".pyc"]
+    for path in [*composes, *scripts, ROOT / "Dockerfile", ROOT / "README.md", ROOT / ".env.example"]:
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"tailscale\s+(serve|funnel)\b|TS_SERVE_CONFIG", text, re.IGNORECASE), path.name
+
+
 def test_lock_files_pin_every_version() -> None:
     for name in ("requirements.lock", "requirements-dev.lock", "requirements-speech.lock"):
         lines = (ROOT / name).read_text(encoding="utf-8").splitlines()

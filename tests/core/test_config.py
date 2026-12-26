@@ -15,12 +15,16 @@ def write(tmp_path: Path, text: str) -> dict[str, str]:
 
 def test_shipped_file_lists_every_key_with_its_default() -> None:
     shipped = yaml.safe_load((ROOT / "config" / "jarvis.yaml").read_text(encoding="utf-8"))
-    assert shipped == Config().model_dump()
+    skills = shipped.pop("skills")
+    # `skills` is the free section: core's default is empty, so it names no feature and each skill has its own.
+    assert Config().skills == {}
+    assert shipped == Config().model_dump(exclude={"skills"})
+    assert Config.model_validate({"skills": skills}).skills == skills
 
 
 def test_defaults_without_environment() -> None:
     settings = load_settings({})
-    assert settings.config == Config()
+    assert settings.config.model_dump(exclude={"skills"}) == Config().model_dump(exclude={"skills"})
     assert settings.data_dir == ROOT / "data"
     assert settings.web_dir == ROOT / "web" / "dist"
     assert settings.site_origins == DEFAULT_ORIGINS
