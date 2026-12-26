@@ -17,6 +17,7 @@ export function Setup() {
   const [message, setMessage] = useState<string | null>(null);
   const clip = useRef<ClipRecording | null>(null);
   const seconds = useRef(30);
+  const open = useRef(false);
   const { video, problem } = useCamera(active?.kind === "face");
 
   const show = useCallback((error: unknown) => {
@@ -27,11 +28,13 @@ export function Setup() {
   }, [show]);
 
   useEffect(() => {
+    open.current = true;
     loadPrompts();
     unlockStatus().then((status) => {
       seconds.current = status.clip_seconds;
     }, show);
     return () => {
+      open.current = false;
       void clip.current?.stop(); // releases the microphone when the screen is left
       clip.current = null;
     };
@@ -94,9 +97,14 @@ export function Setup() {
           return;
         }
         step(async () => {
-          clip.current = await recordClip(seconds.current, () => {
+          const started = await recordClip(seconds.current, () => {
             stopRecording(active);
           });
+          if (!open.current) {
+            await started.stop(); // the screen was left while the microphone was opening
+            return;
+          }
+          clip.current = started;
           setRecording(true);
         });
       }}

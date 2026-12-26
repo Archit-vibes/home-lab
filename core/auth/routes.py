@@ -98,10 +98,10 @@ def _face_model(state: State) -> FaceModel | None:
     return state.models.face if state.models else None
 
 
-async def _ready(model: object) -> None:
+async def _ready(kind: str, model: object) -> None:
     """Load a model that loads on first use, so that a missing one is known before anything is counted."""
     if load := getattr(model, "load", None):
-        await run("face", load)
+        await run("face" if kind == "face" else "speaker", load)
 
 
 async def _face_of(model: FaceModel, data: bytes) -> Embedding:
@@ -123,7 +123,7 @@ async def status(request: Request) -> dict[str, Any]:
     model = _face_model(state)
     if model and await profiles.load(state.db, "face", model.model_id):
         try:
-            await _ready(model)
+            await _ready("face", model)
             methods.append("face")
         except ModelUnavailable:
             pass
@@ -161,7 +161,7 @@ async def unlock_with_face(request: Request, response: Response) -> dict[str, bo
         if not stored:
             raise ApiError("no_match", NO_FACE_SET_UP)
         try:
-            await _ready(model)
+            await _ready("face", model)
         except ModelUnavailable as exc:
             raise ApiError("unavailable", NO_FACE_MODEL) from exc
         if not await attempts.take(state.db, state.clock, "face", config.pin.max_attempts, config.pin.lock_minutes):
@@ -227,7 +227,7 @@ def _model(state: State, kind: str) -> Any:
 async def start_enrolment(body: EnrolBody, request: Request) -> dict[str, Any]:
     state = request.app.state
     try:
-        await _ready(_model(state, body.kind))
+        await _ready(body.kind, _model(state, body.kind))
     except ModelUnavailable as exc:
         raise ApiError("unavailable", f"The {body.kind} model is not available.") from exc
     await _check_pin(state, body.pin)
