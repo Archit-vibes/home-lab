@@ -117,6 +117,12 @@ def test_an_unlike_phrase_has_no_warning(tmp_path: Path) -> None:
         assert add(client, "remember that {text}").json()["warning"] is None
 
 
+def test_a_shared_placeholder_does_not_make_phrases_close(tmp_path: Path) -> None:
+    with running(tmp_path) as client:
+        assert add(client, "jot {text}").json()["warning"] is None
+        assert add(client, "notes {text}").json()["warning"] == "Close to “note {text}”"
+
+
 def test_a_change_is_not_close_to_the_phrase_it_replaces(tmp_path: Path) -> None:
     with running(tmp_path) as client:
         command_id = add(client, "show me the panel", "server", "status").json()["item"]["id"]
@@ -126,11 +132,11 @@ def test_a_change_is_not_close_to_the_phrase_it_replaces(tmp_path: Path) -> None
 
 @pytest.mark.parametrize(
     "phrase",
-    ["note {text}", "  Note, {text}! ", "note {name}", "WRITE DOWN {text}", "server status", "what is the date"],
+    ["note {text}", "  Note, {text}! ", "note {name}", "WRITE DOWN {text}", "what is the date"],
 )
 def test_a_duplicate_is_refused(tmp_path: Path, phrase: str) -> None:
     """The rule of `core/commands.py`: same words, placeholders in the same places (wave 1 fix1-runtime note)."""
-    action = {"server status": ("server", "status"), "what is the date": ("clock", "date")}
+    action = {"what is the date": ("clock", "date")}
     skill, name = action.get(phrase, ("notes", "add"))
     if phrase == "note {name}":
         skill, name = "demo", "switch_on"

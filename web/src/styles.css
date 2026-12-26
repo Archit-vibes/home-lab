@@ -24,6 +24,10 @@ nav a {
   font: inherit;
 }
 
+nav {
+  flex-wrap: wrap;
+}
+
 nav a {
   display: inline-flex;
   align-items: center;

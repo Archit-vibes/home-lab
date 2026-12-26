@@ -62,7 +62,7 @@ def test_a_backup_holds_no_session_not_even_in_free_pages(tmp_path: Path) -> Non
         add_session(client, MARKER + "-ended")
         execute(client, "DELETE FROM sessions WHERE id LIKE '%-ended'")
         made = backup.create(tmp_path / "data", 14, "20270101-000000")
-        assert len(query(client, "SELECT * FROM sessions")) == 1  # the live database keeps its own
+        assert len(query(client, "SELECT * FROM sessions")) == 2  # its own stay: this client's and the live one
     assert sessions_in(made) == 0
     assert MARKER.encode() not in made.read_bytes()
 

@@ -12,7 +12,7 @@ from rapidfuzz import fuzz
 from core.config import MatchConfig
 from core.db import Database
 from core.matcher import phrases, scoring
-from core.text import normalize, words
+from core.text import words
 
 if TYPE_CHECKING:
     from core.skills import Skills
@@ -85,11 +85,16 @@ class Matcher:
     def similar(self, phrase: str, *, ignore: str | None = None) -> str | None:
         """An existing phrase at or above the match cutoff, for the editor's warning.
 
+        Only the fixed words are compared: a shared `{text}` does not make two phrases alike.
         `ignore`: the phrase being edited, which is not a warning against itself.
         """
-        key = phrases.parse(phrase).key or normalize(phrase)
+
+        def said(parsed: phrases.Phrase) -> str:
+            return " ".join(word for group in parsed.fixed for word in group)
+
+        words_of_new = said(phrases.parse(phrase))
         score, found = max(
-            ((fuzz.ratio(key, c.parsed.key), c.phrase) for c in self._commands if c.phrase != ignore),
+            ((fuzz.ratio(words_of_new, said(c.parsed)), c.phrase) for c in self._commands if c.phrase != ignore),
             default=(0.0, None),
         )
         return found if score >= self._config.cutoff else None

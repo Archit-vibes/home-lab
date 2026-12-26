@@ -10,14 +10,21 @@ export function watchNotes(
   show: (state: NotesState) => void,
 ): () => void {
   let latest = 0;
+  let notes: Note[] | null = null;
+  // A list already shown stays, with the reason beside it (TF-09).
+  const fail = (error: string) => {
+    show(notes ? { notes, error } : { error });
+  };
   const read = () => {
     const mine = ++latest;
     load().then(
-      (notes) => {
-        if (mine === latest) show({ notes });
+      (read) => {
+        if (mine !== latest) return;
+        notes = read;
+        show({ notes });
       },
       (error: unknown) => {
-        if (mine === latest) show({ error: error instanceof Error ? error.message : "The notes could not be read." });
+        if (mine === latest) fail(error instanceof Error ? error.message : "The notes could not be read.");
       },
     );
   };
@@ -26,7 +33,7 @@ export function watchNotes(
     if (event.state === "open") read();
     else if (event.state === "busy") {
       latest++;
-      show({ error: "Jarvis is busy." });
+      fail("Jarvis is busy.");
     }
   });
   read();

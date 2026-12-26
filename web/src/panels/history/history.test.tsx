@@ -45,6 +45,12 @@ describe("HistoryView", () => {
     expect(page).toContain("Scheduled: x.tick");
   });
 
+  it("shows a message beside the list it already has", () => {
+    const page = renderToStaticMarkup(<HistoryView state={{ items: [item(1)], error: "Jarvis is busy." }} />);
+    expect(page).toContain('<p role="alert">Jarvis is busy.</p>');
+    expect(page).toContain("note 1");
+  });
+
   it("covers loading, empty and failure", () => {
     expect(renderToStaticMarkup(<HistoryView state={null} />)).toContain("Loading");
     expect(renderToStaticMarkup(<HistoryView state={{ items: [] }} />)).toContain("Nothing yet.");
@@ -68,6 +74,22 @@ describe("watchHistory", () => {
     last().receive(result("c2"));
     await settle();
     expect(load).toHaveBeenCalledTimes(3);
+    socket.stop();
+  });
+
+  it("keeps a list already shown, with the message, when Jarvis is busy or a read fails (TF-09)", async () => {
+    const { socket, last } = fakeConnection();
+    socket.connect();
+    const load = vi.fn().mockResolvedValueOnce([item(1)]).mockRejectedValue(new Error("Down."));
+    const shown: HistoryState[] = [];
+    const stop = watchHistory(socket, load, (state) => shown.push(state));
+    await settle();
+    last().open();
+    await settle();
+    expect(shown.at(-1)).toEqual({ items: [item(1)], error: "Down." });
+    last().drop(1013);
+    expect(shown.at(-1)).toEqual({ items: [item(1)], error: "Jarvis is busy." });
+    stop();
     socket.stop();
   });
 

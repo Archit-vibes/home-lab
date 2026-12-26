@@ -23,6 +23,7 @@ ORIGIN = "http://127.0.0.1:8000"
 PIN = "246810"
 # Longer than any test's clock is moved on, unless the test brings its own session settings.
 IDLE_MINUTES = 60 * 24 * 1000
+WAVE_1_SKILLS = ("clock", "notes")
 # A Friday, 10:00 in Asia/Kolkata.
 FRIDAY = datetime(2027, 1, 1, 4, 30, tzinfo=UTC)
 
@@ -148,7 +149,10 @@ def add_skill(skills_dir: Path, name: str, manifest: str, handler: str, **files:
 
 
 def shipped_skills(tmp_path: Path) -> Path:
-    """A copy of `skills/` that a test may add folders to."""
+    """A copy of the wave 1 skills that a test may add folders to. Later skills are left out, so that a test can say
+    exactly what is loaded."""
     target = tmp_path / "skills"
-    shutil.copytree(ROOT / "skills", target, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    for name in WAVE_1_SKILLS:
+        ignored = shutil.ignore_patterns("tests", "__pycache__")
+        shutil.copytree(ROOT / "skills" / name, target / name, ignore=ignored)
     return target
