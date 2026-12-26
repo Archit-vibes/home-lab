@@ -1,0 +1,12 @@
+name: smarthome
+requires: {env: [JARVIS_HA_TOKEN], config: [url]}
+actions:
+  turn_on:
+    params: [name]
+    phrases: ["turn {name} on"]
+  turn_off:
+    params: [name]
+    phrases: ["turn {name} off"]
+  status:
+    params: [name]
+    phrases: ["is {name} on"]

@@ -11,7 +11,7 @@ from core.config import ROOT
 
 def test_compose_service() -> None:
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
-    assert list(compose["services"]) == ["jarvis"]
+    assert list(compose["services"]) == ["jarvis", "homeassistant"]
     jarvis = compose["services"]["jarvis"]
     assert jarvis["ports"] == ["127.0.0.1:8000:8000"]
     mounted = [f"./{name}:/app/{name}:ro" for name in ("config", "skills", "personalities")]
