@@ -54,3 +54,4 @@ wave,task,agent,start,end,minutes
 1,fix2-retest-security,bug-security,2026-12-27T03:26:54+05:30,2026-12-27T04:24:50+05:30,57.9
 2,unlock,w2-unlock,2026-12-27T03:36:57+05:30,2026-12-27T04:27:48+05:30,50.9
 1,fix2-retest-orchestrate,quality-orchestrator,2026-12-27T03:26:19+05:30,2026-12-27T04:33:44+05:30,67.4
+2,smarthome,w2-smarthome,2026-12-27T03:36:58+05:30,2026-12-27T04:34:22+05:30,57.4
