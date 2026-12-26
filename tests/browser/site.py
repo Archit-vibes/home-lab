@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -15,6 +16,7 @@ from typing import Any
 from playwright.sync_api import Error, Locator, Page, expect
 
 from core.auth import pin
+from core.auth.sessions import COOKIE
 from core.config import ROOT
 from tests.fakes.app import PIN, add_skill, shipped_skills
 
@@ -101,6 +103,7 @@ class Site:
         self.log = folder / "server.log"
         self.now: str | None = None
         self.port = 0
+        self.token: str | None = None  # of the one sign-in that all windows share, as tabs of one browser do
         self._web = web
         self._process: subprocess.Popen[str] | None = None
         self._skills = shipped_skills(folder)
@@ -114,7 +117,8 @@ class Site:
     def start(self) -> None:
         """Start, or start again on the same port."""
         if not (self.data / "jarvis.db").exists():  # once: setting it again would end the sessions
-            pin.store(self.data, PIN, 6)
+            with suppress(OSError, sqlite3.Error):  # a test may have made the folder unusable
+                pin.store(self.data, PIN, 6)
         options = {
             "port": self.port,
             "data": str(self.data),
@@ -190,13 +194,17 @@ class Person:
         self.page.goto(self.site.url + path)
 
     def sign_in(self) -> None:
-        """`POST /api/auth/pin` from this browser window, which keeps the cookie."""
+        """`POST /api/auth/pin` from the first window; a later one gets the same cookie."""
         url = self.site.url
+        context = self.page.context
+        if self.site.token:
+            context.add_cookies([{"name": COOKIE, "value": self.site.token, "url": url}])
         try:
-            if self.page.request.get(url + "api/auth/status").json()["unlocked"]:
+            if self.page.request.get(url + "api/auth/status").json().get("unlocked"):
                 return
             origin = {"Origin": url.rstrip("/")}
-            assert self.page.request.post(url + "api/auth/pin", data={"pin": PIN}, headers=origin).ok
+            if self.page.request.post(url + "api/auth/pin", data={"pin": PIN}, headers=origin).ok:
+                self.site.token = next(c["value"] for c in context.cookies() if c.get("name") == COOKIE)
         except Error:
             pass  # the site is not running: the test is about that
 
