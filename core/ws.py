@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -18,6 +18,7 @@ from core.pipeline import CommandResult, ConfirmationNotFound
 
 router = APIRouter()
 MAX_ID = 64
+MAX_FRAME_BYTES = 1_048_576  # the server's `--ws-max-size`: a larger message closes the socket (1009)
 # Held here so a command keeps running after its connection is gone.
 _running: set[asyncio.Task[None]] = set()
 
@@ -31,6 +32,32 @@ class _Clip:
     dropped: bool = False  # over the limit: the rest is ignored
 
 
+@dataclass
+class _Usage:
+    """What all sockets together hold now (BS-25)."""
+
+    sockets: int = 0
+    clips: int = 0  # open or being transcribed
+    commands: int = 0  # started and not yet answered
+
+
+def _usage(state: Any) -> _Usage:
+    if not hasattr(state, "ws_usage"):
+        state.ws_usage = _Usage()
+    usage: _Usage = state.ws_usage
+    return usage
+
+
+def _encodable(value: object) -> bool:
+    """False for text holding half a surrogate pair, which can be neither stored nor sent back."""
+    if isinstance(value, str):
+        try:
+            value.encode()
+        except UnicodeEncodeError:
+            return False
+    return True
+
+
 class _Connection:
     def __init__(self, websocket: WebSocket, session: auth.Session) -> None:
         self._socket = websocket
@@ -42,6 +69,8 @@ class _Connection:
         self._sending = asyncio.Lock()
         self._closed = False
         self._clip: _Clip | None = None
+        self._clip_deadline: asyncio.TimerHandle | None = None
+        self._usage = _usage(self._state)
 
     async def serve(self) -> None:
         await self._socket.accept()
@@ -60,6 +89,7 @@ class _Connection:
         finally:
             self._closed = True
             watch.cancel()
+            self._drop_clip()
 
     async def _check_session(self) -> bool:
         """Ask again; lock the page when the session is gone."""
@@ -106,8 +136,7 @@ class _Connection:
         await self._send({"type": "error", "id": id, "code": code, "message": message})
 
     async def _text(self, text: str) -> None:
-        # A JSON escape takes at most six characters, so anything longer cannot be within the limit.
-        if len(text) > 6 * self._limits.text_chars + 1000:
+        if len(text) > MAX_FRAME_BYTES:  # a server started without the flag
             await self._error("", "That is too large.", "too_large")
             return
         try:
@@ -115,28 +144,35 @@ class _Connection:
         except (ValueError, RecursionError):
             message = None
         if not isinstance(message, dict):
-            await self._error("", "Not a message.")
+            # An escaped emoji takes twelve characters, so no message within the text limit is longer than this.
+            if len(text) > 12 * self._limits.text_chars + 1000:
+                await self._error("", "That is too large.", "too_large")
+            else:
+                await self._error("", "Not a message.")
             return
         if message.get("type") == "ping":
             await self._send({"type": "pong"})
             return
         id = message.get("id")
-        if not isinstance(id, str) or len(id) > MAX_ID:
+        if not isinstance(id, str) or len(id) > MAX_ID or not _encodable(id):
             await self._error("", "The message needs an id.")
+            return
+        if not all(map(_encodable, message.values())):
+            await self._error(id, "That is not readable text.")
             return
         match message:
             case {"type": "text", "text": str(said)}:
                 await self._typed(id, said)
             case {"type": "confirm", "confirm_id": str(confirm_id), "answer": "yes" | "no" as answer}:
                 pipeline = self._state.pipeline
-                self._start(id, lambda: pipeline.answer(confirm_id, answer == "yes", session=self._session))
+                await self._start(id, lambda: pipeline.answer(confirm_id, answer == "yes", session=self._session))
             case {"type": "clip.start", "mime": str(mime), "source": "phone" | "laptop"}:
                 await self._clip_start(id, mime)
             case {"type": "clip.end"}:
                 await self._clip_end(id)
             case {"type": "clip.cancel"}:
                 if self._clip and self._clip.id == id:
-                    self._clip = None
+                    self._drop_clip()
             case _:
                 await self._error(id, "Not a message.")
 
@@ -145,26 +181,60 @@ class _Connection:
             await self._error(id, "That is too long.", "too_large")
             return
         pipeline = self._state.pipeline
-        self._start(id, lambda: pipeline.run_text(said, source="typed", session=self._session))
+        await self._start(id, lambda: pipeline.run_text(said, source="typed", session=self._session))
 
     async def _clip_start(self, id: str, mime: str) -> None:
         if self._clip:
             await self._error(id, "One clip at a time.")
         elif audio.container(mime) is None:
             await self._error(id, "That kind of audio is not accepted.")
+        elif self._usage.clips >= self._limits.open_clips:
+            await self._error(id, "Jarvis is busy. Try again.")
         else:
+            self._usage.clips += 1
             self._clip = _Clip(id, mime, self._state.clock.utcnow())
+            loop = asyncio.get_running_loop()
+            self._clip_deadline = loop.call_later(self._limits.clip_open_seconds, self._expire_clip)
 
     async def _clip_end(self, id: str) -> None:
         clip = self._clip
         if not clip or clip.id != id:
             await self._error(id, "No such clip.")
             return
+        if clip.dropped:
+            self._drop_clip()
+            return
+        self._take_clip()
+        gateway: voice.VoiceGateway = self._state.voice
+        held = [bytes(clip.data)]  # popped, so that the audio is freed once it is transcribed
+        mime, recorded_at, usage = clip.mime, clip.recorded_at, self._usage
+
+        async def transcribe() -> CommandResult:
+            try:
+                return await gateway.clip(held.pop(), mime, self._session, recorded_at)
+            finally:
+                usage.clips -= 1
+
+        if not await self._start(id, transcribe):
+            usage.clips -= 1
+
+    def _take_clip(self) -> None:
+        """No longer open. Its place in the count is the caller's to give back."""
         self._clip = None
-        if not clip.dropped:
-            gateway: voice.VoiceGateway = self._state.voice
-            data = bytes(clip.data)
-            self._start(id, lambda: gateway.clip(data, clip.mime, self._session, clip.recorded_at))
+        if self._clip_deadline:
+            self._clip_deadline.cancel()
+
+    def _drop_clip(self) -> None:
+        if self._clip:
+            self._take_clip()
+            self._usage.clips -= 1
+
+    def _expire_clip(self) -> None:
+        clip = self._clip
+        if clip:
+            self._drop_clip()
+            if not clip.dropped:  # a dropped one has had its answer
+                self._run(self._error(clip.id, "That recording took too long."))
 
     async def _binary(self, data: bytes) -> None:
         clip = self._clip
@@ -177,11 +247,25 @@ class _Connection:
                 clip.data.clear()
                 await self._error(clip.id, "That clip is too large.", "too_large")
 
-    def _start(self, id: str, command: Callable[[], Awaitable[CommandResult]]) -> None:
-        """Run it beside the receive loop, so pings and locking carry on."""
-        task = asyncio.create_task(self._reply(id, command))
+    async def _start(self, id: str, command: Callable[[], Awaitable[CommandResult]]) -> bool:
+        """Run it beside the receive loop, so pings and locking carry on. False when too many are waiting."""
+        usage = self._usage
+        if usage.commands >= self._limits.pending_commands:
+            await self._error(id, "Jarvis is busy. Try again.")
+            return False
+        usage.commands += 1
+
+        def answered(_: asyncio.Task[None]) -> None:
+            usage.commands -= 1
+
+        self._run(self._reply(id, command)).add_done_callback(answered)
+        return True
+
+    def _run(self, work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
+        task = asyncio.create_task(work)
         _running.add(task)
         task.add_done_callback(_running.discard)
+        return task
 
     async def _reply(self, id: str, command: Callable[[], Awaitable[CommandResult]]) -> None:
         try:
@@ -226,4 +310,13 @@ async def socket(websocket: WebSocket) -> None:
         await websocket.accept()
         await websocket.close(1011)
         return
-    await _Connection(websocket, websocket.state.session).serve()
+    usage = _usage(websocket.app.state)
+    if usage.sockets >= websocket.app.state.settings.config.limits.sockets:
+        await websocket.accept()
+        await websocket.close(1013)  # try again later
+        return
+    usage.sockets += 1
+    try:
+        await _Connection(websocket, websocket.state.session).serve()
+    finally:
+        usage.sockets -= 1

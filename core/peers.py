@@ -8,11 +8,19 @@ import struct
 from pathlib import Path
 
 ROUTE_TABLE = Path("/proc/net/route")
+CONTAINER_MARKER = Path("/.dockerenv")  # Docker puts it in every container
 _UP_AND_GATEWAY = 0x3
 
 
-def default_gateway(route_table: Path = ROUTE_TABLE) -> str | None:
-    """The IPv4 default gateway from the Linux route table. None, so nothing extra is trusted, when in doubt."""
+def default_gateway(route_table: Path | None = None) -> str | None:
+    """The IPv4 default gateway from the Linux route table. None, so nothing extra is trusted, when in doubt.
+
+    This system's own table counts only inside a container: elsewhere the gateway is the LAN router.
+    """
+    if route_table is None:
+        if not CONTAINER_MARKER.exists():
+            return None
+        route_table = ROUTE_TABLE
     try:
         lines = route_table.read_text(encoding="ascii").splitlines()[1:]
         for line in lines:
