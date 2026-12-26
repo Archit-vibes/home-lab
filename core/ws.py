@@ -17,7 +17,6 @@ from core.pipeline import CommandResult, ConfirmationNotFound
 
 router = APIRouter()
 MAX_ID = 64
-_CLIP_MIMES = ("webm", "mp4")
 # Held here so a command keeps running after its connection is gone.
 _running: set[asyncio.Task[None]] = set()
 
@@ -149,7 +148,7 @@ class _Connection:
     async def _clip_start(self, id: str, mime: str) -> None:
         if self._clip:
             await self._error(id, "One clip at a time.")
-        elif audio.container(mime) not in _CLIP_MIMES:
+        elif audio.container(mime) is None:
             await self._error(id, "That kind of audio is not accepted.")
         else:
             self._clip = _Clip(id, mime)

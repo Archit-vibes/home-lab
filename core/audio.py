@@ -10,7 +10,7 @@ import numpy as np
 from core.models import Audio
 
 SAMPLE_RATE = 16_000
-_FORMATS = {"audio/webm": "webm", "audio/mp4": "mp4", "audio/wav": "wav"}
+_FORMATS = {"audio/webm": "webm", "audio/mp4": "mp4"}
 
 
 class AudioError(Exception):

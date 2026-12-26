@@ -78,6 +78,12 @@ BROKEN = {
     "repeat": (SIMPLE.format(name="repeat", phrase="Read my notes!"), GO, {}),  # sorts after notes
     "badsql": (SIMPLE.format(name="badsql", phrase="seven go"), GO, {"migration": "CREATE TABLE t(a); nonsense;"}),
     "badroutes": (SIMPLE.format(name="badroutes", phrase="eight go"), GO, {"routes": "import no_such_module_x\n"}),
+    "twinevents": (
+        SIMPLE.format(name="twinevents", phrase="ten go")
+        + "events:\n  - {name: go, every_seconds: 9}\n  - {name: go, every_seconds: 9}\n",
+        GO,
+        {},
+    ),
     "badcron": (
         SIMPLE.format(name="badcron", phrase="nine go") + "events:\n  - {name: go, cron: 'often'}\n",
         GO,

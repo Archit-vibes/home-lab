@@ -26,6 +26,8 @@ _HOURS = {word: number for number, word in enumerate((*_UNITS, "ten", "eleven", 
 _TEENS = ("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50}
 
+# No accepted form is longer. A wrong split of a long sentence is turned away at once.
+_LONGEST = 40
 UNKNOWN_DAY = "I don't understand that day."
 UNKNOWN_TIME = "I don't understand that time."
 
@@ -36,6 +38,8 @@ class DayTimeError(ValueError):
 
 def parse_day(text: str, today: date, at: time | None, now: datetime) -> date:
     """`at` is the time asked for, if any: a weekday means today only when that time is still ahead."""
+    if len(text) > _LONGEST:
+        raise DayTimeError(UNKNOWN_DAY)
     parts = text.casefold().replace(",", " ").strip(" .?!").split()
     if parts == ["today"]:
         return today
@@ -66,6 +70,8 @@ def _next_date(day: int, month: int, today: date) -> date:
 
 
 def parse_time(text: str) -> time:
+    if len(text) > _LONGEST:
+        raise DayTimeError(UNKNOWN_TIME)
     cleaned = re.sub(r"\b([ap])\.\s?m\b\.?", r"\1m", text.casefold()).strip(" .,?!")
     if cleaned == "noon":
         return time(12)

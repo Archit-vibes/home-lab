@@ -24,7 +24,7 @@ class Action(_Strict):
 
 class Event(_Strict):
     name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
-    every_seconds: int | None = Field(None, gt=0)
+    every_seconds: int | None = Field(None, gt=0, le=366 * 24 * 3600)
     cron: str | None = None
 
     @model_validator(mode="after")
@@ -41,3 +41,9 @@ class Manifest(_Strict):
     requires: Requires = Requires()
     actions: dict[str, Action] = {}
     events: list[Event] = []
+
+    @model_validator(mode="after")
+    def _event_names_differ(self) -> Manifest:
+        if len({event.name for event in self.events}) != len(self.events):
+            raise ValueError("two events have the same name")  # the scheduler would refuse to start
+        return self

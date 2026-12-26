@@ -19,12 +19,10 @@ async def test_one_thread_per_kind_and_kinds_overlap() -> None:
     assert await models.run("stt", max, 1, 2) == 2
 
 
-async def test_errors_and_keywords() -> None:
+async def test_errors_come_back() -> None:
     with pytest.raises(models.FaceError) as found:
         await models.run("face", _no_face)
     assert found.value.faces == 0
-    with pytest.raises(TypeError):
-        await models.run("face", sorted, [1], reverse=True)
 
 
 def _no_face() -> None:

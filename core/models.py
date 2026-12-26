@@ -53,10 +53,8 @@ class Models:
     synth: Mapping[str, Synthesiser]  # "piper", "kokoro"
 
 
-async def run[**P, T](kind: str, fn: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+async def run[T](kind: str, fn: Callable[..., T], *args: object) -> T:
     """Run a blocking model call on the one thread kept for `kind`, so different models can overlap."""
-    if kwargs:
-        raise TypeError("run takes positional arguments only")
     executor = _executors.get(kind)
     if executor is None:
         executor = _executors[kind] = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"model-{kind}")
