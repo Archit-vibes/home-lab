@@ -19,3 +19,10 @@ wave,task,agent,start,end,minutes
 1,secrets,build-secrets,2026-12-26T21:13:00+05:30,2026-12-26T21:22:04+05:30,9.1
 1,web,build-web,2026-12-26T21:23:28+05:30,2026-12-26T21:24:08+05:30,0.7
 1,build-part,build-orchestrator,2026-12-26T20:45:33+05:30,2026-12-26T21:36:34+05:30,51.0
+1,quality-logic,bug-logic,2026-12-26T21:39:44+05:30,2026-12-26T21:44:46+05:30,5.0
+1,quality-unit,test-unit,2026-12-26T21:39:43+05:30,2026-12-26T21:45:28+05:30,5.8
+1,quality-accuracy,accuracy,2026-12-26T21:39:42+05:30,2026-12-26T22:02:20+05:30,22.6
+1,quality-security,bug-security,2026-12-26T21:39:43+05:30,2026-12-26T22:04:32+05:30,24.8
+1,quality-functional,test-functional,2026-12-26T21:39:43+05:30,2026-12-26T22:05:15+05:30,25.5
+1,quality-integration,test-integration,2026-12-26T21:39:42+05:30,2026-12-26T22:07:24+05:30,27.7
+1,quality-pass,quality-orchestrator,2026-12-26T21:38:59+05:30,2026-12-26T22:18:55+05:30,39.9
