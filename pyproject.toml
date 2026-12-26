@@ -37,6 +37,7 @@ speech = [
 dev = [
   "httpx2==2.18.2", # Starlette's TestClient; the app itself uses httpx (contracts section 5)
   "mypy==2.5.0",
+  "playwright==1.66.1", # browser tests; runs the installed Edge, so no browser is downloaded
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
   "pytest-xdist==3.9.0",
@@ -52,13 +53,14 @@ override-dependencies = ["webrtcvad ; sys_platform == 'never'", "typing ; sys_pl
 [tool.pytest.ini_options]
 testpaths = ["tests", "skills", "integrations"]
 pythonpath = ["."]
-addopts = "-n 4 --import-mode=importlib --strict-markers --strict-config -m 'not models and not docker'"
+addopts = "-n 4 --import-mode=importlib --strict-markers --strict-config -m 'not models and not docker and not browser'"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = ["error"]
 markers = [
   "models: loads real models; run alone",
   "docker: needs Docker; run alone",
+  "browser: uses the running site in a real browser; see README.md",
 ]
 
 [tool.ruff]

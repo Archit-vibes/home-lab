@@ -44,6 +44,8 @@ fastapi==0.168.5
     # via
     #   -c requirements.lock
     #   jarvis (pyproject.toml)
+greenlet==3.5.6
+    # via playwright
 h11==0.16.0
     # via
     #   -c requirements.lock
@@ -101,6 +103,8 @@ packaging==26.4
     # via pytest
 pathspec==1.1.1
     # via mypy
+playwright==1.66.1
+    # via jarvis (pyproject.toml)
 pluggy==1.7.0
     # via
     #   pytest
