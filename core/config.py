@@ -89,15 +89,6 @@ class StatsConfig(_Section):
     interval_seconds: int = 5
 
 
-def _default_skills() -> dict[str, dict[str, Any]]:
-    return {
-        "notes": {"read_count": 5},
-        "calendar": {"calendar_id": "primary", "event_minutes": 60},
-        "mail": {"max_listed": 5},
-        "smarthome": {"url": "http://homeassistant:8123"},
-    }
-
-
 class Config(_Section):
     """The shape of `config/jarvis.yaml`. Only `skills` accepts keys core does not know."""
 
@@ -116,7 +107,7 @@ class Config(_Section):
     voice_enrol: VoiceEnrolConfig = VoiceEnrolConfig()
     backup: BackupConfig = BackupConfig()
     stats: StatsConfig = StatsConfig()
-    skills: dict[str, dict[str, Any]] = Field(default_factory=_default_skills)
+    skills: dict[str, dict[str, Any]] = {}
 
     @field_validator("timezone")
     @classmethod

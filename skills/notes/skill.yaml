@@ -1,0 +1,9 @@
+name: notes
+actions:
+  add:
+    params: [text]
+    phrases: ["note {text}", "write down {text}"]
+  read_latest:
+    phrases: ["read my last note"]
+  read_recent:
+    phrases: ["read my notes"]

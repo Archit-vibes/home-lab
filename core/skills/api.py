@@ -1,0 +1,40 @@
+"""What a skill imports (contracts section 4)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import Request
+
+from core.context import Context
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    summary: str | None = None  # what history keeps for a private action
+    fixed: bool = False  # a set line: its audio may be cached on disk
+
+
+@dataclass(frozen=True)
+class Confirmation:
+    question: str
+    args: dict[str, Any]  # replaces the action's arguments on "yes"
+
+
+class SkillError(Exception):
+    """A failure in plain words: the message is shown and spoken as is."""
+
+    def __init__(self, message: str, summary: str | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.summary = summary
+
+
+async def skill_context(request: Request) -> Context:
+    """For a skill's own routes, mounted at `/api/skills/<name>`: the context of that skill."""
+    name = request.url.path.split("/")[3]
+    state = request.app.state
+    context: Context = state.skills.context(name, await state.personalities.active())
+    return context
