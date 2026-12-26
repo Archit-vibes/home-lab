@@ -70,6 +70,7 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | D-049 | 0 | A "lock now" action nobody asked for (AC-13) | Remove / keep | Keep | Small, and useful because a reload no longer asks for the face (D-039) | quality orchestrator | top orchestrator | Easy |
 | D-050 | 0 | The remaining contract and skeleton findings | Fix now / later | Accept the smallest fix listed for each in `bugs.md`; those for wave 1 are built now | Cheap before the code exists | quality orchestrator | top orchestrator | Easy |
 | D-051 | 0 | Face model, replacing D-035 | InsightFace / OpenCV YuNet and SFace | YuNet and SFace. Keep them only if they pass the tests with real people; otherwise bring the choice back up | About 39 MB of model files instead of 326 MB, and open licences. Accuracy may be somewhat lower and is not measured yet | build orchestrator | top orchestrator; Archit left the choice to it, asking for what works better and uses fewer resources | Medium: enrol the face again |
+| D-052 | 1 | Keeping private words out of history (BS-07) clashes with showing unmatched input in history (R-108) | Drop the words of every unclear input / only when it starts like a private command | Only when its first word starts a private phrase. A private command with a misheard first word is still stored | Archit wants to see what was not understood; history stays on Archit's own devices | build orchestrator | top orchestrator | Easy |
 
 ## Still open
 
