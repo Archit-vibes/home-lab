@@ -37,3 +37,4 @@ wave,task,agent,start,end,minutes
 1,fix1-retest-security,bug-security,2026-12-26T23:12:39+05:30,2026-12-26T23:27:22+05:30,14.7
 1,fix1-retest-accuracy,accuracy,2026-12-26T23:37:46+05:30,2026-12-26T23:38:57+05:30,1.2
 1,fix1-retest-orchestrate,quality-orchestrator,2026-12-26T23:12:02+05:30,2026-12-26T23:38:57+05:30,26.9
+1,waiting-for-archit,archit,2026-12-26T23:38:58+05:30,2026-12-27T02:34:05+05:30,175.1
