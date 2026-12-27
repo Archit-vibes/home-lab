@@ -23,7 +23,7 @@ APP_IMAGE = "jarvis-modeltest-app"
 TEST_IMAGE = "jarvis-modeltest"
 VOLUME = "jarvis-modeltest-models"
 # Read-only: what the tests need that the image does not hold.
-MOUNTS = ("tests", "scripts", "pyproject.toml")
+MOUNTS = ("tests", "scripts", "pyproject.toml", "web/src")  # some tests read the page's source
 INSIDE = (
     "python -m core.voice.fetch && python -m core.auth.fetch && "
     # These two folders need packages this image does not have, and hold no `models` test.

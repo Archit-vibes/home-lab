@@ -68,3 +68,8 @@ wave,task,agent,start,end,minutes
 2,quality-accuracy,accuracy,2026-12-27T07:37:21+05:30,2026-12-27T09:07:02+05:30,89.7
 2,quality-security,bug-security,2026-12-27T07:37:20+05:30,2026-12-27T09:24:44+05:30,107.4
 2,quality-pass-orchestrate,quality-orchestrator,2026-12-27T07:36:34+05:30,2026-12-27T11:28:04+05:30,231.5
+2,fix1-small,w2f1-small,2026-12-27T11:30:53+05:30,2026-12-27T11:53:15+05:30,22.4
+2,fix1-photo,w2f1-photo,2026-12-27T11:30:53+05:30,2026-12-27T12:11:53+05:30,41.0
+2,fix1-question,w2f1-question,2026-12-27T11:30:53+05:30,2026-12-27T12:13:16+05:30,42.4
+2,fix1-speech,w2f1-speech,2026-12-27T11:30:54+05:30,2026-12-27T12:28:47+05:30,57.9
+2,fix1-build,build-orchestrator,2026-12-27T11:29:04+05:30,2026-12-27T12:50:18+05:30,81.2
