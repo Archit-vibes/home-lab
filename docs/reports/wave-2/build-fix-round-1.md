@@ -11,6 +11,7 @@ Also `scripts/test_models.py` now mounts `web/src`: quality's `tests/voice/test_
 ## Checks on merged main
 - `check.py --docker --browser`: all Docker steps, ruff, format, mypy, web lint, types, build pass; pytest 1825 passed, **7 failed**, 1 skipped; web 242 passed; browser 141 passed.
 - `test_models.py` (all): 21 passed. Real speech and face models, synthetic voices.
+- The one test added for the runner fix came after the `check.py` run; it passed on its own, and mypy and ruff pass.
 ## The 7 failures: quality tests that D-069 replaces (not edited)
 `tests/integration/test_confirmations.py`: `test_a_question_can_be_answered_on_any_path_once` (5 cases) and `test_a_question_is_cancelled_by_a_lost_connection` (2). Each sends a typed `yes` without `confirm_id`. `harness.Socket.say` should send the id of the last question; with that patched in, all 148 integration tests passed (worker's run on its branch).
 ## For the top orchestrator
