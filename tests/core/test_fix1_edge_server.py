@@ -157,7 +157,13 @@ def test_a_body_that_stalls_is_refused_and_its_room_freed(serve: Callable[..., S
     server = serve({"body_seconds": 4, "open_body_bytes": 70_000, "clip_bytes": 70_000, "image_bytes": 1000})
     with server.unfinished(69_990) as held:
         # The room is taken: another body is turned away, but the health check, which has none, still answers.
-        assert server.post().status_code == 503
+        # Headers alone: the refusal closes the connection, and on Windows a body still on its way then resets it
+        # before the answer is read.
+        with server.raw(
+            f"POST /api/command HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {server.origin}\r\nCookie: {server.cookie}\r\n"
+            "Content-Type: application/json\r\nContent-Length: 30\r\n\r\n"
+        ) as turned_away:
+            assert read_all(turned_away).startswith(b"HTTP/1.1 503")
         assert server.health() == 200
         answer = read_all(held)
     assert answer.startswith(b"HTTP/1.1 400"), answer[:100]
