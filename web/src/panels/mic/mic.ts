@@ -21,7 +21,7 @@ export interface MicState {
 
 export interface MicDeps {
   socket: Pick<JarvisSocket, "state" | "subscribe" | "startClip" | "sendAudio" | "endClip" | "cancelClip">;
-  conversation: Pick<Conversation, "startClip" | "dropClip">;
+  conversation: Pick<Conversation, "shown" | "startClip" | "endClip" | "dropClip">;
   record: (onPart: (part: Blob) => void) => Promise<Recording>;
   source: () => ClipSource;
   clipSeconds: () => Promise<number>;
@@ -72,8 +72,10 @@ export function createMic(deps: MicDeps) {
     await given.recording.stop();
     if (clip !== given) return;
     clip = null;
-    if (socket.endClip(given.id)) waiting.add(given.id);
-    else conversation.dropClip(given.id, LOST);
+    if (socket.endClip(given.id)) {
+      waiting.add(given.id);
+      conversation.endClip(given.id);
+    } else conversation.dropClip(given.id, LOST);
     update({ phase: "idle" });
   };
 
@@ -109,7 +111,8 @@ export function createMic(deps: MicDeps) {
       void recording.stop();
       return;
     }
-    if (!socket.startClip(given.id, recording.mime, deps.source())) {
+    // What was on the screen when recording began is what a spoken yes may answer.
+    if (!socket.startClip(given.id, recording.mime, deps.source(), conversation.shown())) {
       void recording.stop();
       clip = null;
       update({ phase: "idle", notice: NOT_SENT });

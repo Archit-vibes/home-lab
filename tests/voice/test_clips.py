@@ -216,7 +216,8 @@ def test_bl07_a_yes_recorded_before_the_question_does_not_count(app: App) -> Non
         end(socket, "c1", recording())
         socket.send_json({"type": "ping"})
         result = answer(socket, "c1")
-    assert (result["status"], result["reply"]) == ("confirm", NOT_ASKED_YET)
+    # the page was not showing it, so it is said again beside the buttons (D-069)
+    assert (result["status"], result["reply"]) == ("confirm", f"{NOT_ASKED_YET} Are you sure?")
     assert calls() == []
 
 

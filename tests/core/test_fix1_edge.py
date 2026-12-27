@@ -55,7 +55,7 @@ class Held(voice.VoiceGateway):
         self.release: asyncio.Event | None = None
 
     async def clip(
-        self, data: bytes, mime: str, session: auth.Session, recorded_at: datetime, *, link: object = None
+        self, data: bytes, mime: str, session: auth.Session, recorded_at: datetime, **given: object
     ) -> CommandResult:
         self.release = asyncio.Event()
         await self.release.wait()

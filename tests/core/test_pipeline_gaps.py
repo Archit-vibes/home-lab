@@ -12,7 +12,7 @@ from core.app import create_app
 from core.pipeline import CommandResult
 from tests.fakes.app import FakeClock, add_skill, history, local_client, query, say, session_of, settings_for
 from tests.fakes.demo_skill import calls, with_demo
-from tests.fakes.page import PAGE, say_on_page
+from tests.fakes.page import PAGE, on_screen, say_on_page
 
 ODD_MANIFEST = """
 name: odd
@@ -64,6 +64,7 @@ def spoken_yes(client: TestClient, clock: FakeClock, speech_seconds: float) -> C
             source="voice",
             session=session_of(client),
             link=PAGE,
+            shown=on_screen(client),
             speech_seconds=speech_seconds,
             recorded_at=clock.utcnow() + timedelta(seconds=1),
         )
