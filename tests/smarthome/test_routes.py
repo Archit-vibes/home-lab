@@ -228,3 +228,23 @@ def test_every_read_a_second_late(
         items = client.get(f"{ROUTES}/devices").json()["items"]
         assert time.monotonic() - started < 10  # R-122
         assert [item["state"] for item in items] == states
+
+
+def test_an_answer_that_came_before_the_first_read_is_asked_for_again(home: FakeHomeAssistant) -> None:
+    """Just after a switch the device is asked at once, and both reports fall between two reads (BL-52)."""
+    home.add("switch.plug", "on")
+    home.polled = {"switch.plug"}
+    home.stall = 0.6  # the first ask sees one new report time, the second is served normally
+    home.dead = {"switch.plug"}
+
+    async def ask() -> set[str]:
+        client = HttpClient(5)
+        try:
+            asked = asyncio.create_task(HomeAssistant(client, home.url, HA_AUTH).fresh(["switch.plug"]))
+            await asyncio.sleep(0.2)
+            home.dead = set()
+            return (await asked)[1]
+        finally:
+            await client.close()
+
+    assert asyncio.run(ask()) == set()

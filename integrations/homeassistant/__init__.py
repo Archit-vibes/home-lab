@@ -5,7 +5,9 @@ One try per call: no retry, so a wrong token is not tried again and again (R-129
 `homeassistant.update_entity` on a WiZ device answers at once: the entity reports once by itself, Home Assistant asks
 the device 0.35 s later and reports again only if it answers (after 13 s of silence it says `unavailable`). So a device
 answered when two new report times are seen. Reads go out while the refresh is still on its way, so that a slow Home
-Assistant serves one between the two reports. If the only new one arrived after 0.35 s it may be either: ask again.
+Assistant serves one between the two reports. Only one new time seen proves nothing either way: just after a switch Home
+Assistant already has a refresh waiting, which ours joins, so the device is asked early and both reports can fall
+between two reads; a slow Home Assistant does the same. So ask once more (BL-52).
 `/api/states` cannot show that: its `last_reported` stays still while the state does not change (it keeps the JSON it
 made of a state). A template reads the live value (all seen, 2026.12.3).
 """
@@ -29,7 +31,6 @@ _ENTITY_ID = re.compile(rf"(?:{'|'.join(DOMAINS)})\.[a-z0-9_]+")  # also keeps t
 NAME_CHARS = 100  # a friendly name is outside text: cut, never trusted to be short
 ASK_S = 3.0  # how long a device may take to report after being asked
 AGAIN_S = 2.0  # the same for a second ask; shorter, to keep the devices list within 10 s (R-122)
-ANSWER_S = 0.35  # Home Assistant asks the device this long after the refresh: a read in before that lacks the answer
 FIRST_READ_S = 0.05  # after the refresh is sent, so that it is served second
 READ_EVERY_S = 0.25
 # `last_reported` of each available entity of the integration that reports again when it answers update_entity.
@@ -146,10 +147,8 @@ class HomeAssistant:
         return found
 
     async def _ask(self, entity_id: str, within: float) -> bool | None:
-        """Refresh once. True if the device answered, False if not, None if a slow read leaves that open."""
+        """Refresh once. True if the device answered, False if it was not seen to, None if that is open."""
         before = (await self._reported()).get(entity_id)
-        loop = asyncio.get_running_loop()
-        sent = loop.time()
         refresh = asyncio.create_task(self.refresh(entity_id))
         reads: list[asyncio.Task[dict[str, str]]] = []
         try:
@@ -167,7 +166,6 @@ class HomeAssistant:
             times = int((within - FIRST_READ_S) / READ_EVERY_S) + 1
             reads = [asyncio.create_task(self._reported(FIRST_READ_S + n * READ_EVERY_S)) for n in range(times)]
             new: set[str] = set()
-            late = False
             try:
                 for read in asyncio.as_completed(reads, timeout=within):
                     found = (await read).get(entity_id)
@@ -175,21 +173,19 @@ class HomeAssistant:
                         return True
                     if found == before:
                         continue
-                    if not new:
-                        late = loop.time() - sent > ANSWER_S
                     new.add(found)
                     if len(new) > 1:
                         return True
             except TimeoutError:
                 pass
-            return None if late else False
+            return None if new else False
         finally:
             for task in (refresh, *reads):
                 task.cancel()
             await asyncio.gather(refresh, *reads, return_exceptions=True)
 
     async def _answers(self, entity_id: str) -> bool:
-        """Ask the device, and once more if a slow Home Assistant hid whether it answered. Unproven is False (R-123)."""
+        """Ask the device, and once more if it is open whether it answered. Unproven is False (R-123)."""
         answered = await self._ask(entity_id, ASK_S)
         if answered is None:
             answered = await self._ask(entity_id, AGAIN_S)
