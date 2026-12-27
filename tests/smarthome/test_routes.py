@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 from pathlib import Path
 
 import pytest
 
 from core.config import ROOT
+from core.context import HttpClient
+from integrations.homeassistant import HomeAssistant
 from tests.fakes.app import query, running, say, shipped_skills
-from tests.fakes.homeassistant import FakeHomeAssistant
+from tests.fakes.homeassistant import HA_AUTH, FakeHomeAssistant
 from tests.smarthome.support import DEVICES, ROUTES, jarvis, link, linked
 
 
@@ -90,6 +93,14 @@ def test_devices_and_their_states(tmp_path: Path, home: FakeHomeAssistant) -> No
         assert sum(path.endswith("update_entity") for _, path, _ in home.calls) == 3
 
 
+def test_unchanged_devices_keep_their_state(tmp_path: Path, home: FakeHomeAssistant) -> None:
+    home.states["switch.wiz_plug"] = "on"
+    with linked(tmp_path, home) as client:
+        for _ in range(2):
+            assert [item["state"] for item in client.get(f"{ROUTES}/devices").json()["items"]] == ["off", "on", "off"]
+            assert say(client, "is fan plug on")["reply"] == "Fan plug is on."
+
+
 @pytest.mark.parametrize("fault", ["the call hangs", "no second report"])
 def test_a_silent_device_is_shown_offline_without_holding_up_the_others(
     tmp_path: Path, home: FakeHomeAssistant, fault: str
@@ -156,3 +167,23 @@ def test_removing_the_skill_keeps_the_app_and_its_table(tmp_path: Path, home: Fa
         state = client.app.state  # type: ignore[attr-defined]
         assert state.skills.params("smarthome", "turn_on") is None  # what the editor shows as unavailable
         assert [row["name"] for row in query(client, "SELECT name FROM devices")] == ["desk light"]
+
+
+def test_two_askers_at_once_are_not_fooled_by_each_other(home: FakeHomeAssistant) -> None:
+    """Each update_entity makes the entity report by itself, which must not pass for the dead device's answer."""
+    home.dead.add("switch.wiz_plug")
+
+    async def ask_twice() -> list[set[str]]:
+        http = HttpClient(5)
+        assistant = HomeAssistant(http, home.url, HA_AUTH)
+
+        async def ask(after: float) -> set[str]:
+            await asyncio.sleep(after)
+            return (await assistant.fresh(["switch.wiz_plug"]))[1]
+
+        try:
+            return list(await asyncio.gather(ask(0), ask(1)))
+        finally:
+            await http.close()
+
+    assert asyncio.run(ask_twice()) == [{"switch.wiz_plug"}] * 2

@@ -81,6 +81,16 @@ def test_status_after_a_change_outside(client: TestClient, name: str, service: s
         assert say(client, f"is {name} on")["reply"] == f"{name.capitalize()} is {'on' if state else 'off'}."
 
 
+@pytest.mark.parametrize(("name", "service"), DEVICES)
+def test_an_unchanged_device_keeps_answering(client: TestClient, name: str, service: str) -> None:
+    assert say(client, f"turn {name} on")["status"] == "ok"
+    for _ in range(2):
+        assert say(client, f"is {name} on")["reply"] == f"{name.capitalize()} is on."
+        assert _states(client)[name] == "on"
+    assert say(client, f"turn {name} off")["status"] == "ok"
+    assert device(service, "getPilot")["state"] is False
+
+
 def test_the_dashboard_follows_within_ten_seconds(client: TestClient) -> None:
     device("wiz-light", "setPilot", {"state": True})
     assert wait(lambda: _states(client)["desk light"] == "on", 10, "the light on the dashboard", every=2) < 10

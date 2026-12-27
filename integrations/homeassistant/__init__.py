@@ -2,9 +2,10 @@
 
 One try per call: no retry, so a wrong token is not tried again and again (R-129).
 
-`homeassistant.update_entity` on a WiZ device answers at once: Home Assistant asks the device 0.35 s later and gives
-up after 13 s (seen, 2026.12.3). So a fresh state is one reported again after that call, and a device that does not
-report again is silent.
+`homeassistant.update_entity` on a WiZ device answers at once: the entity reports once by itself, Home Assistant asks
+the device 0.35 s later and reports again only if it answers (after 13 s of silence it says `unavailable`).
+`/api/states` cannot show that: its `last_reported` stays still while the state does not change (it keeps the JSON it
+made of a state). A template reads the live value (all seen, 2026.12.3).
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import weakref
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -25,8 +27,17 @@ _ENTITY_ID = re.compile(rf"(?:{'|'.join(DOMAINS)})\.[a-z0-9_]+")  # also keeps t
 NAME_CHARS = 100  # a friendly name is outside text: cut, never trusted to be short
 ASK_S = 3.0  # how long a device may take to report after being asked
 READ_EVERY_S = 0.25
-# The integration whose entities report again when a poll asked for by update_entity comes back.
-_POLLED = "{{ integration_entities('wiz') | to_json }}"
+# `last_reported` of each available entity of the integration that reports again when it answers update_entity.
+_REPORTED = (
+    "{% set found = namespace(pairs=[]) %}"
+    "{% for id in integration_entities('wiz') if states[id] and states[id].state != 'unavailable' %}"
+    "{% set found.pairs = found.pairs + [[id, states[id].last_reported.isoformat()]] %}"
+    "{% endfor %}{{ dict(found.pairs) | to_json }}"
+)
+# The checks under way. A second asker joins one: its own update_entity would look like the device's answer.
+_checks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Task[bool]]] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 class HomeAssistantError(Exception):
@@ -64,7 +75,6 @@ class Entity:
     entity_id: str
     state: str  # "on", "off", "unavailable", "unknown", ...
     friendly_name: str
-    reported: str = ""  # Home Assistant's `last_reported`; it moves on each report, changed or not
 
 
 def _entity(item: object) -> Entity | None:
@@ -75,13 +85,7 @@ def _entity(item: object) -> Entity | None:
     if not isinstance(entity_id, str) or not _ENTITY_ID.fullmatch(entity_id) or not isinstance(state, str):
         return None
     name = attributes.get("friendly_name") if isinstance(attributes, dict) else None
-    reported = item.get("last_reported")
-    return Entity(
-        entity_id,
-        state,
-        name[:NAME_CHARS] if isinstance(name, str) and name else entity_id,
-        reported if isinstance(reported, str) else "",
-    )
+    return Entity(entity_id, state, name[:NAME_CHARS] if isinstance(name, str) and name else entity_id)
 
 
 class HomeAssistant:
@@ -125,18 +129,18 @@ class HomeAssistant:
         """Have Home Assistant ask the device; its own polling is every 15 s."""
         await self._call("POST", "/api/services/homeassistant/update_entity", {"entity_id": entity_id})
 
-    async def _polled(self) -> frozenset[str]:
-        response = await self._call("POST", "/api/template", {"template": _POLLED})
+    async def _reported(self) -> dict[str, str]:
+        response = await self._call("POST", "/api/template", {"template": _REPORTED})
         try:
             found = json.loads(response.text)
         except (ValueError, RecursionError) as exc:
             raise BadAnswer from exc
-        if not isinstance(found, list):
+        if not isinstance(found, dict):
             raise BadAnswer
-        return frozenset(entity_id for entity_id in found if isinstance(entity_id, str))
+        return found
 
-    async def _asked(self, entity_id: str) -> bool:
-        """False when the call itself did not come back, as with an integration that asks the device while we wait."""
+    async def _answers(self, entity_id: str) -> bool:
+        """Ask the device. False when the call does not come back, or a WiZ entity is not reported a second time."""
         try:
             async with asyncio.timeout(ASK_S):
                 await self.refresh(entity_id)
@@ -146,29 +150,28 @@ class HomeAssistant:
             raise
         except HomeAssistantError:
             pass  # what it knows is read next
-        return True
+        before = (await self._reported()).get(entity_id)
+        if before is None:  # not a WiZ entity, or unavailable: what is read next is all there is
+            return True
+        loop = asyncio.get_running_loop()
+        until = loop.time() + ASK_S
+        while loop.time() < until:
+            await asyncio.sleep(READ_EVERY_S)
+            if (await self._reported()).get(entity_id) != before:
+                return True
+        return False
+
+    async def _checked(self, entity_id: str) -> bool:
+        checks = _checks.setdefault(asyncio.get_running_loop(), {})
+        check = checks.get(entity_id)
+        if check is None or check.done():
+            check = checks[entity_id] = asyncio.create_task(self._answers(entity_id))
+        return await asyncio.shield(check)
 
     async def fresh(self, entity_ids: Iterable[str]) -> tuple[dict[str, Entity], set[str]]:
         """Ask the devices now. Every entity as then read, and the ids among `entity_ids` that did not answer."""
         ids = sorted(set(entity_ids))
-        polled = await self._polled()
-        answered = await asyncio.gather(*(self._asked(entity_id) for entity_id in ids))
+        await self.entities()  # one call first: a wrong token or a stopped Home Assistant is met once (R-129)
+        answered = await asyncio.gather(*(self._checked(entity_id) for entity_id in ids))
         silent = {entity_id for entity_id, ok in zip(ids, answered, strict=True) if not ok}
-        entities = await self.entities()
-        # The call above made each entity report once by itself; the device's answer is the report after that one.
-        waiting = {
-            i: entities[i].reported
-            for i in ids
-            if i in polled and i not in silent and i in entities and entities[i].state != "unavailable"
-        }
-        loop = asyncio.get_running_loop()
-        until = loop.time() + ASK_S
-        while waiting and loop.time() < until:
-            await asyncio.sleep(READ_EVERY_S)
-            entities = await self.entities()
-            waiting = {
-                i: before
-                for i, before in waiting.items()
-                if i in entities and entities[i].state != "unavailable" and entities[i].reported == before
-            }
-        return entities, silent | set(waiting)
+        return await self.entities(), silent

@@ -1,10 +1,15 @@
-"""A fake Home Assistant on a loopback port: the REST calls Jarvis makes, with the failures a test asks for."""
+"""A fake Home Assistant on a loopback port: the REST calls Jarvis makes, with the failures a test asks for.
+
+As the real one does (seen, 2026.12.3), `/api/states` sends a `last_reported` that moves only when the state changes,
+because it keeps the JSON it made of a state. A template reads the live value.
+"""
 
 from __future__ import annotations
 
 import contextlib
 import json
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -12,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 HA_AUTH = "fake-ha-token"
+ANSWER_S = 0.35  # how long after update_entity a WiZ device is asked
 
 
 @dataclass
@@ -26,8 +32,9 @@ class FakeHomeAssistant:
     stuck: set[str] = field(default_factory=set)  # accepts a service call and does not change
     polled: set[str] = field(default_factory=set)  # WiZ entities: asked later, so they report twice
     dead: set[str] = field(default_factory=set)  # WiZ entities whose device no longer answers that question
-    reports: dict[str, int] = field(default_factory=dict)
-    _asked: set[str] = field(default_factory=set)
+    reports: dict[str, int] = field(default_factory=dict)  # the live `last_reported`
+    _cached: dict[str, tuple[str, int]] = field(default_factory=dict)  # state, `last_reported` when it was new
+    _asked: dict[str, float] = field(default_factory=dict)  # entity id -> when its device's answer is in
     lag: int = 0  # reads of the old state before a change shows
     url: str = ""
     closing: threading.Event = field(default_factory=threading.Event)
@@ -52,20 +59,28 @@ class FakeHomeAssistant:
             else:
                 self.states[entity_id] = state
                 del self._pending[entity_id]
-        found = [
-            {
-                "entity_id": entity_id,
-                "state": state,
-                "attributes": {"friendly_name": self.names[entity_id]},
-                "last_reported": str(self.reports.get(entity_id, 0)),
-            }
-            for entity_id, state in self.states.items()
-        ]
-        # As Home Assistant does: the device's answer comes after the read that follows the asking.
-        for entity_id in self._asked - self.dead:
-            self.reports[entity_id] = self.reports.get(entity_id, 0) + 1
-        self._asked.clear()
+        found = []
+        for entity_id, state in self.states.items():
+            if self._cached.get(entity_id, ("", 0))[0] != state:
+                self._cached[entity_id] = (state, self.reports.get(entity_id, 0))
+            attributes = {"friendly_name": self.names[entity_id]}
+            last = str(self._cached[entity_id][1])
+            found.append({"entity_id": entity_id, "state": state, "attributes": attributes, "last_reported": last})
         return [*found, {"entity_id": "sensor.other", "state": "1", "attributes": {}}]
+
+    def render(self, template: str) -> list[str] | dict[str, str]:
+        """The WiZ entities, or their live `last_reported` without the unavailable ones."""
+        for entity_id, due in list(self._asked.items()):
+            if due <= time.monotonic():
+                del self._asked[entity_id]
+                self.reports[entity_id] = self.reports.get(entity_id, 0) + 1
+        if "last_reported" not in template:
+            return sorted(self.polled)
+        return {
+            entity_id: str(self.reports.get(entity_id, 0))
+            for entity_id in self.polled
+            if self.states.get(entity_id, "unavailable") != "unavailable"
+        }
 
     def switch(self, entity_id: str, state: str) -> None:
         if entity_id in self.states and entity_id not in self.stuck:
@@ -85,7 +100,8 @@ def _handler(fake: FakeHomeAssistant) -> type[BaseHTTPRequestHandler]:
 
         def _serve(self) -> None:
             sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-            entity = json.loads(sent).get("entity_id") if sent else None
+            asked = json.loads(sent) if sent else {}
+            entity = asked.get("entity_id")
             fake.calls.append((self.command, self.path, entity))
             for prefix, seconds in fake.delay.items():
                 if self.path.startswith(prefix) or (entity and prefix == entity):
@@ -99,11 +115,11 @@ def _handler(fake: FakeHomeAssistant) -> type[BaseHTTPRequestHandler]:
                 body = fake.body if fake.body is not None else json.dumps(fake.listing()).encode()
                 return self._reply(200, body)
             if self.command == "POST" and self.path == "/api/template":
-                return self._reply(200, json.dumps(sorted(fake.polled)).encode())
+                return self._reply(200, json.dumps(fake.render(asked["template"])).encode())
             if self.command == "POST" and self.path.endswith("/update_entity") and entity:
                 fake.reports[entity] = fake.reports.get(entity, 0) + 1
-                if entity in fake.polled:
-                    fake._asked.add(entity)
+                if entity in fake.polled and entity not in fake.dead:
+                    fake._asked[entity] = time.monotonic() + ANSWER_S
                 return self._reply(200, b"[]")
             if self.command == "POST" and self.path.startswith("/api/services/"):
                 action = self.path.rsplit("/", 1)[1]
