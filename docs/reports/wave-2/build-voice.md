@@ -13,7 +13,7 @@ Tests I did not create, updated: `tests/core/test_{app,ws,pipeline,pipeline_gaps
 **Bugs**
 - TF-08 (D-064): fixed; `tests/voice/test_dropped.py` (real dropped connections), browser and web tests.
 - BS-36: fixed. 6 MB at 10 kB/s with a 55 s pause (MSS 1448): cut before, still reading at 150 s after. The cut now comes at
-  1.25 x `send_seconds` (75 s), never sooner: without it a reader was still cut on a 64 KiB segment size.
+  1.25 x `send_seconds` (75 s), never sooner: without that margin this same case was still cut at 75 s.
 - BS-37: fixed. Ping flood: memory 93 to 1252 MiB before, 93 to 98 MiB after, cut in 0.2 s (4 MiB cap, sockets only).
 - Slow audio (three 700 KB test frames): `--ws-ping-timeout 120` delivers all at 20 kB/s (longest gap 36 s). **At 10 kB/s the
   third frame is still lost** (cut at 183 s; also at 142 s with the default 20 s). Longer timeout or smaller frames would fix it.
