@@ -47,6 +47,10 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
   let newest = 0;
   // Whether the question's expiry could be trusted when it arrived, so that it has a timer.
   let timed = false;
+  // The entry that asked each question, by the question's id.
+  const askers = new Map<string, string>();
+  // The inputs that were a yes or a no.
+  const answers = new Set<string>();
   // The question hidden by an input that has had no reply yet, and that input's place in `entries`.
   let hidden: { confirm: PendingConfirm; timed: boolean; place: number } | null = null;
   // The inputs that were recordings, and those of them that ran nothing, which leave a question as it was.
@@ -71,7 +75,12 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
         }, left);
       }
     }
-    update({ confirm });
+    // Yes and No sit under the list, so the entry that asked goes to its end (BL-49).
+    const asker = confirm && askers.get(confirm.id);
+    const entries = asker
+      ? [...state.entries.filter((entry) => entry.id !== asker), ...state.entries.filter((entry) => entry.id === asker)]
+      : state.entries;
+    update({ confirm, entries });
   };
 
   // A question went with the lost connection: said, once there is one to ask it again on, until the next input.
@@ -131,13 +140,16 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
         });
         if (event.state !== "open") {
           // The server drops a question with its connection (D-064), so no button may offer it.
-          lost = event.state !== "locked" && (lost || state.confirm !== null || hidden !== null);
+          // Not after a yes or no: it may have run, and asking again would do it twice (TF-13).
+          const open = hidden !== null && !since(hidden.place).some((entry) => answers.has(entry.id));
+          lost = event.state !== "locked" && (lost || state.confirm !== null || open);
           hidden = null;
           setConfirm(null);
         }
         break;
       case "result":
         setReply(event.id, event.result.heard ?? "", event.result.reply);
+        if (event.result.confirm) askers.set(event.result.confirm.id, event.id);
         // An id that was not sent from here counts as the newest input.
         if (!places.has(event.id)) give(event.id);
         // A rejected clip never reaches the pipeline, so a pending question stays.
@@ -189,6 +201,7 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
         return;
       }
       hideConfirm(id);
+      if (/^(yes|no)\W*$/i.test(text.trim())) answers.add(id);
       update({ draft: "", notice: null, entries: [...state.entries, { id, command: text, reply: null }] });
       onInput(id);
     },
@@ -201,6 +214,7 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
         return;
       }
       hideConfirm(id);
+      answers.add(id);
       const command = answer === "yes" ? "Yes" : "No";
       update({ notice: null, entries: [...state.entries, { id, command, reply: null }] });
       onInput(id);

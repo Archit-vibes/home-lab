@@ -136,3 +136,28 @@ describe("after a lost question (TF-11)", () => {
     expect(conversation.get().notice).toBeNull();
   });
 });
+
+describe("Yes and No sit under the question they answer (BL-49)", () => {
+  it("moves the entry that asked to the end of the list", () => {
+    const { conversation, type, reply, sent } = setup();
+    conversation.startClip("clip");
+    const typed = type("add dentist");
+    conversation.endClip("clip");
+    reply(typed, asks(confirm));
+    reply("clip", { ...asks(newer), heard: "add lunch" });
+    expect(sent()).toBeDefined();
+    expect(conversation.get().entries.at(-1)?.id).toBe("clip");
+  });
+});
+
+describe("a lost reply to a yes (TF-13)", () => {
+  it("does not say to ask again", () => {
+    const { conversation, type, reply, last } = setup();
+    reply(type("launch rocket"), asks(confirm));
+    conversation.answer("yes");
+    last().drop();
+    vi.advanceTimersByTime(30_000);
+    last().open();
+    expect(conversation.get().notice).not.toBe(ASK_AGAIN);
+  });
+});

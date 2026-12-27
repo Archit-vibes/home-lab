@@ -75,7 +75,7 @@ describe("a recording", () => {
     conversation.startClip("v2");
     conversation.dropClip("v2", "Recording cancelled.");
     expect(shown()).toEqual(confirm);
-    expect(conversation.get().entries.at(-1)?.reply).toBe("Recording cancelled.");
+    expect(conversation.get().entries.find((entry) => entry.id === "v2")?.reply).toBe("Recording cancelled.");
   });
 
   it("keeps the question when two of them run nothing, in either order", () => {
