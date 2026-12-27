@@ -52,11 +52,15 @@ def reset(connection: socket.socket) -> None:
     connection.close()
 
 
+ON_SCREEN = "the question on screen"
+
+
 class Socket:
     """A browser's WebSocket, in short."""
 
     def __init__(self, connection: ClientConnection) -> None:
         self.connection = connection
+        self.shown: str | None = None  # the question the page has Yes and No up for
 
     def send(self, type: str, **fields: Any) -> None:
         self.connection.send(json.dumps({"type": type, **fields}))
@@ -65,14 +69,20 @@ class Socket:
         message = self.connection.recv(timeout=timeout)
         assert isinstance(message, str)
         body: dict[str, Any] = json.loads(message)
+        if body.get("type") == "result" and body.get("confirm"):
+            self.shown = body["confirm"]["id"]
         return body
 
-    def say(self, id: str, text: str) -> None:
-        self.send("text", id=id, text=text)
+    def say(self, id: str, text: str, shown: str | None = ON_SCREEN) -> None:
+        """Send a typed command as the page does: with the id of the question on screen, which it then takes down
+        (D-069). Pass `shown` to send another id, or None for none."""
+        confirm_id = self.shown if shown == ON_SCREEN else shown
+        self.shown = None
+        self.send("text", id=id, text=text, **({} if confirm_id is None else {"confirm_id": confirm_id}))
 
-    def ask(self, id: str, text: str) -> dict[str, Any]:
+    def ask(self, id: str, text: str, shown: str | None = ON_SCREEN) -> dict[str, Any]:
         """Send a typed command and wait for its own answer."""
-        self.say(id, text)
+        self.say(id, text, shown)
         answer = self.receive()
         assert (answer["type"], answer["id"]) == ("result", id), answer
         return answer

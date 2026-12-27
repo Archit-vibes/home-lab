@@ -1,36 +1,28 @@
-# Wave 2 quality: bug-security (code at 362a837, real containers on 127.0.0.1:8121, project w2qsec)
-Task: retest BS rows, run the test plan's attack table, attack the D-063 harness change. No product code changed.
-**Result:** 9 of 9 retests pass, 1 new high bug (BS-38), 1 low test gap (BS-39). Voices synthetic, faces NASA, Google mocked.
-## New bugs
-**BS-38 high (reproduced).** One 2 MB progressive JPEG sent to `POST /api/auth/face` with no session holds the face model's only thread for 6 min 20 s at one full core. Meanwhile `GET /api/auth/status` (the page's first request) gets no answer and no face unlock works. PIN route, commands and health still answer, so the health check does not restart it.
-- Why: `core/images.py:16` checks size only, not the number of scans; `core/auth/routes.py:107-110` then decodes it; `status` waits on the same one-thread executor (`routes.py:101-104`, `:126`, `core/models.py:64`).
-- Repro: enrol a face; make a flat 4000x3000 grey progressive JPEG, repeat its last scan (26 bytes, about 75,000 times) to 2 MB; POST it as `image/jpeg` with the site's `Origin`; then GET status. Script: `logs/w2q-sec/a5.py`, `gen.py` (end).
-- Should: refuse it at once, and status should never wait behind a photo. 5 such requests fit before the face lock, and again after each lock (suspected from the attempt limit: only one was timed). Page behaviour in a browser: not tried.
-- Fix: count scans in `jpeg_size` and refuse over about 20; let `status` skip `load` once the model is loaded.
-
-**BS-39 low (read; build reported it).** `tests/integration/test_connections.py:95-98`: `raw_request` sends no cookie, so the half-request case gets 401 and passes without testing anything. Line 86 fails for the same reason. Add the cookie.
-## Retests (all passed on the real container)
-| Row | Evidence |
-| --- | --- |
-| BS-01 | 40 parallel tries: 5 checked, 35 locked; still locked after restart; `clear_lock` opens it |
-| BS-03 | 24 parallel wrong faces: 3 checked after 2 earlier, 21 locked; PIN still worked |
-| BS-08 | documented `compose run -p 127.0.0.1:8765` command; callback from the host signed in; wrong or no `state` 404 |
-| BS-09 | enrolment needs PIN; another session 404; `set_pin` ends sessions, open socket gets `locked` on next message |
-| BS-10 | daily copy 0600, folder 0700, 0 sessions and no session ids, no Google tokens (wave 4 encryption not built) |
-| BS-11 | stored `scrypt$32768$8$1`, 16-byte salt; only the token's SHA-256 stored |
-| BS-27 | second container through `host.docker.internal`: 403, or 401 with forged `Host`; only status and PIN try open |
-| BS-36 | reader at 20 kB/s (200 s) and 10 kB/s (250 s) with a 55 s pause: not cut; end of the long reply not reached |
-| BS-37 | ping flood cut after 0.2 s (1 socket) and 2.5 s (16); memory peak 557 MiB; 1 MiB text flood peak 556 MiB |
-## Attacks that found nothing
-- 27 routes (and with a trailing `/`) and the socket with no, forged, hash-as-token, ended and expired cookie: 401 / 4401.
-- Foreign or no `Origin`, foreign `Host`: refused. GET, ping and empty clip do not extend. Cookie flags right, `Secure` on https.
-- Oversized and chunked unlock bodies; 80 headers-only requests: PIN and commands still answered.
-- Enrolment: bad source, no face, two faces, PNG, huge, truncated, over max, 6 racing finishes (one saved), cancel, replace. No image or audio bytes in database, backup or volumes; `/tmp` empty of files.
-- Voice: no profile, 3 other voices and a timed-out check ran nothing and stored no words; other voices' "yes" refused.
-- Logs of the runs: no PIN, note words, event names, tokens, client secret, HA token or OAuth code. Token file 0600.
-- Image holds no tests, keys, databases or `.env`; 127.0.0.1 ports only; mem 3 GiB, 4 CPUs, caps dropped, log rotation.
-- D-063 diff: only `harness.py`, real PIN route, no bypass, no assertion or timeout weakened. `check_secrets --all` passed.
+# Wave 2 retest of fix round 1: bug-security (code at f2ab731, real app image on 127.0.0.1:8121, project w2r1sec)
+Task: retest BS-38 (fix 96f5df4) and attack the fix. No product code changed. Faces NASA, mock Google.
+**Result: BS-38 REOPENED (high, reproduced).** The scan limit is bypassed with 4 added bytes.
+## BS-38 bypass (`core/images.py:54-55`)
+- Repro: flat 4000x3000 progressive JPEG; after its first scan insert `FF FE 00 00` (comment, length 0); repeat the last scan
+  to 2 MB (75,113 scans); POST to `/api/auth/face` with no session (a face enrolled). Script: `logs/w2r1-sec/attack.py`, `gen.py`.
+- Happens: the walk accepts it; decoded 422 s at one full core. The owner's photo, sent 3 s later, was answered after 419 s.
+  Face enrolment start and a third photo timed out. Same bypass at enrolment sample.
+- Also bypasses: length 0 or 1 in COM, APPn (0, 1, 2, 3, 14 tried) or DNL. 1,000 scans: 5.1 s bypassed, 0.17 s refused without.
+- Why: at `length < 2` the walk stops and returns the size; libjpeg skips the segment and reads all later scans.
+- Should: refuse. Fix: raise on `length < 2` instead of `break`. Tried on a copy: all these refused, camera files unchanged.
+- Suspected from the attempt limit, not run: 5 such photos per 15-minute lock window keep face unlock blocked for good.
+## Passed (BS-38 parts)
+- `auth/status`, health, PIN unlock and a typed command answered in about 0.2 s while the face thread was busy.
+- Without the bypass: 34 worst accepted files (20 scans, 12 MP, restarts, noise), slowest 0.43 s on 4 CPUs.
+- Memory peak 485 MiB of 3 GiB; healthy, no restart or OOM. Walk of 2 MB of FF bytes 0.025 s (host).
+- Still unlock and enrol: Edge `canvas.toBlob` files; EXIF with thumbnail, XMP, extended XMP, 8-part ICC, MPF second picture,
+  motion-photo and Samsung trailers, Adobe/Photoshop, progressive, restarts, grey, 444/422/440/411. Another face: 401.
+## New: BS-40 low (reproduced)
+A very thin JPEG (65500x1, 12000x1 or 1x12000) gives 500 `Something went wrong` at unlock and enrolment (traceback logged;
+the unlock try is counted). `core/auth/models.py:82`: `cv2.resize` to a 0-pixel side, outside the `try`.
+Should be 401 / 400. Fix: refuse or clamp a side that scales below 1 pixel.
 ## Observed, not filed
-A replay of the owner's synthetic clip is accepted (no liveness check is designed).
+- Zero bytes between segments before the frame, or a missing end marker, are refused (no decode or as before the fix).
+- 4032x3024 is over the 12 MP limit (unchanged; the page sends at most 1280 px).
+- `POST /api/enroll` (face) waits behind a photo (build reported it).
 ## Not tested
-Clock change during a lock; model crash mid-enrolment; `invalid_grant`, `invalid_client` and loops in the container; HA with a valid token or devices; owner's spoken yes recorded before the question; tracked quality tests for locked routes (none written); real people, Google, iPhone, ProBook. Scripts and logs: `logs/w2q-sec/`.
+A real iPhone, Android or webcam file (all built here); Safari/Firefox canvas; a browser page during the bomb; ProBook; full suites. Containers, volumes, network, image removed.

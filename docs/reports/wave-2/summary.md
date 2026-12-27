@@ -17,9 +17,8 @@
 
 ## Quality
 
-- Code `362a837`: 26 of 26 retests closed. Open: high BS-38 (a photo stalls face unlock), AC-17 ("Yuki" mostly not
-  heard); 4 medium, 4 low; no critical: [bugs.md](../../bugs.md). The wave should not close with the two high open.
-- Requirements: 103 wave 2 rows, 99 pass, 4 partial (R-044, R-046, R-047, R-086), 0 fail.
-- Integration tests updated for D-064; final tree: pytest 1723 passed, 1 skipped; web 228 passed.
+- Wave 2 pass at `362a837`, fix round 1 retested at `f2ab731`. Open: high BS-38 (reopened); medium BL-49, BL-52; low BS-40,
+  TF-13 and three known low items: [bugs.md](../../bugs.md). No critical. The wave should not close with BS-38 open.
+- Requirements: 102 wave 2 rows pass, 1 partial (R-035).
 - Speech results are synthetic. Not tested: real Google, WiZ, people, iPhone, ProBook.
 - Full report: [quality-orchestrator.md](quality-orchestrator.md).

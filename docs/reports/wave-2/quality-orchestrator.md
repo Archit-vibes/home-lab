@@ -38,3 +38,13 @@ Final tree: pytest 1723 passed, 1 skipped; web 228; ruff, format, mypy, web lint
 - test-functional's containers ran outside the machine lock for a few minutes (about 08:28); timings then may be off.
 - Wave 1 probe processes still run (`logs/w1q-security/load.py`, `hold2.py`; PIDs 8600, 20440). Left; recommend stopping.
 - Not tested: real Google, WiZ, people, iPhone, Safari, ProBook, LAN, Tailscale, R-036 CPU and disk, clock change in a lock.
+
+## Retest round 1 (`f2ab731`, wrapped up early at Archit's wish for lighter testing)
+- Closed: BL-47, BL-48, AC-17, AC-18, AC-19, TF-10, TF-11, TF-12, TU-04. Reopened: **BS-38 (high)**, a length-0 segment
+  gets past the scan limit (`core/images.py:54`; fix: refuse `length < 2`). What was not retested is on each row in [bugs.md](../../bugs.md).
+- New: BL-52 medium (live plug sometimes "not responding"), BL-49 medium, BS-40 and TF-13 low. Known low, not chasing: BL-50, BL-51, BL-53.
+- D-069: `harness.Socket.say` now sends the id of the question shown; no existing assertion changed. 4 new cases: a yes with no, a made-up
+  or an older id runs nothing; a no needs no id. They failed (3 of 3 yes cases) with the server's check removed.
+- Run once: pytest 1837 passed, 1 skipped; web 242 passed. No Docker, browser or models run for this; the top orchestrator's hand test passed 35 of 35.
+- Requirements: 102 wave 2 pass, 1 partial (R-035).
+

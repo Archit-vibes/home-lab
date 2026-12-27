@@ -14,6 +14,7 @@ from tests.integration.harness import Server, Socket, wait_until
 
 NOT_HERE = "That question was not asked here, so nothing was run. Please ask again."
 NOTHING = "There is nothing to confirm."
+NOT_SHOWN = "That question was not on your screen, so nothing was run. Please ask again."
 
 
 def tap(page: Socket, question: str, answer: str = "yes", id: str = "tap") -> dict[str, Any]:
@@ -78,6 +79,40 @@ def test_a_question_can_be_answered_on_any_path_once(
     assert shared.confirm(question).status_code == 404
     assert page.ask("c6", "yes")["reply"] == NOTHING
     assert shared.runs(name) == ["launched"]
+
+
+@pytest.mark.parametrize("sent", ["no id", "a made-up id", "the id of an older question"])
+def test_a_typed_yes_that_does_not_name_the_question_shown_runs_nothing(shared: Server, sent: str) -> None:
+    """D-069, on the very connection that asked."""
+    name = f"unshown {sent}"
+    page = shared.socket()
+    older = page.ask("c1", "launch older")["confirm"]["id"]
+    question = page.ask("c2", f"launch {name}")["confirm"]["id"]
+    shown = {"no id": None, "a made-up id": "made-up", "the id of an older question": older}[sent]
+    result = page.ask("c3", "yes", shown=shown)
+    assert (result["status"], result["reply"], result["action"], result["confirm"]) == (
+        "unknown",
+        NOT_SHOWN,
+        None,
+        None,
+    )
+    # The question is gone, so nothing later can answer it.
+    assert page.ask("c4", "yes", shown=question)["reply"] == NOTHING
+    assert tap(page, question, id="c5") == expired("c5")
+    assert shared.confirm(question).status_code == 404
+    assert (shared.runs(name), shared.runs("older")) == ([], [])
+    page.ask("c6", f"launch {name}")
+    assert page.ask("c7", "yes")["reply"] == f"{name} launched."
+    assert shared.runs(name) == ["launched"]
+
+
+def test_a_no_needs_no_id(shared: Server) -> None:
+    """D-069 guards running; a no runs nothing."""
+    page = shared.socket()
+    question = page.ask("c1", "launch refused")["confirm"]["id"]
+    assert page.ask("c2", "no", shown=None)["status"] == "cancelled"
+    assert tap(page, question, id="c3") == expired("c3")
+    assert shared.runs("refused") == []
 
 
 def test_many_yeses_at_the_same_moment_run_it_once(shared: Server) -> None:

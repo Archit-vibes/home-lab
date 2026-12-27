@@ -1,30 +1,30 @@
-# Wave 2 quality: accuracy (code at 362a837)
-**Task:** retest AC rows, measure spoken accuracy, judge wave 2 requirements. **Result:** 103 rows judged: 101 pass, 2 partial (R-046, R-047), 0 fail. Retests AC-03, 04, 05, 06, 08, 09, 10: 7 pass, all with test services (`logs/w2q-acc/ac_retest.py`, `ha_token.py`).
-**Changed:** Result cells in `docs/requirements.md` (not committed). Scripts and outputs in `logs/w2q-acc/`.
-## Speech, SYNTHETIC Piper voices, set fixed beforehand (69 clips x 4 voices, webm / mp4), real faster-whisper and matcher
-Not real-voice evidence. Skills were recorded, not run; nothing was tuned to the set. Details: `analyse.py`, `speech-*.json`.
-| Voice | Jarvis heard /36 | Yuki heard /24 | Command right /46 | Nothing ran /46 | Saved free text exact | Non-commands quiet /15 |
-| --- | --- | --- | --- | --- | --- | --- |
-| amy | 36 / 36 | 10 / 9 | 26 / 26 | 18 / 18 | 5 of 7 / 5 of 8 | 15 / 15 |
-| joe | 36 / 36 | 2 / 4 | 14 / 15 | 30 / 30 | 2 of 2 / 1 of 1 | 15 / 15 |
-| norman | 32 / 31 | 11 / 12 | 20 / 18 | 22 / 25 | 2 of 5 / 2 of 5 | 15 / 15 |
-| ljspeech | 36 / 36 | 12 / 10 | 24 / 25 | 19 / 19 | 5 of 7 / 2 of 7 | 15 / 15 |
-- **Wrong action that changes something: 0.** No wrong day or time. No non-command ran (with or without a pending question's `yes please do`).
-- Device command with a misheard name (webm 11, mp4 8: `to Blight`, `to light`, `fanplug`, `fan club`, `fan plugged`, `disc light`, `desk plight`, `desk like`, `teaching light`, `fanplot`): the right action reached the handler, which switches linked names only.
-- **Wrong words saved as notes:** `by Oat Milk` (buy oat milk), `called the dentist`, `what are the plans?` (water the plants), `the mean move to Thursday`, `turn off the desks` / `DS` (gas), `ask, pre-eurobothaties`; calendar title `Jim` (gym), shown before the yes.
-- Yes/no: bare `Yes.` asks for a tap (under 1 s, by design); `Jarvis, yes` ran 7 of 8; an unheard `no` still cancelled; nothing was saved by mistake.
-- Voice check at 0.75: own clips accepted 267/276 and 268/276 (all rejects are one-word clips). **Other voices accepted 22/828 and 14/828**: joe and norman accept each other (up to 12 of 69, top score 0.80), including one `yes` each run. amy and ljspeech accepted nobody.
-## Findings
-| Severity | Finding | Where, repro | Fix |
-| --- | --- | --- | --- |
-| high | The last name in the hint list is dropped from the audio's start: `Yuki` heard 22/52 as shipped, 51/52 with the order reversed, 52/52 with a sentence (Jarvis 52/52). With no hint, norman's Jarvis 1/13 | `core/voice/stt.py:57`, `gateway.py:79`; `diag.py`, `diag.out` | Hint `"Jarvis and Yuki are names."` (checked on the same clips only; recheck noise and real voices) |
-| medium | Calendar add by voice hardly works: 2 of 32 and 3 of 32. `add` is heard `Ad`, `at`, `Ed`, `Act`; exact words are required (D-053) | `core/matcher/scoring.py:155` | For actions that ask for a yes, allow listed mishearings of the fixed word, or ship a second wording; judge with real voice |
-| medium | `note` is heard `no`, `not`, `node` (joe saved 2 of 10): nothing runs, a suggestion is shown | same | Safe as is; hint or alias after real-voice tests (R-091) |
-| medium | Cutoff 0.75 lets a similar synthetic voice through (above) | `config/jarvis.yaml` voice_check | Keep provisional; set with real people (R-084) before real use |
-| low | No `speech_to_text_loaded` or model-missing info line in the real container: models load before logging is configured | `core/main.py:167-170` | Call `configure_logging()` first in `build_app` |
-## Unasked or early
-`stats.interval_seconds` is read by nothing. Already built from wave 3: greeting on a name alone, `PUT /api/personalities/active`, filler lines in the personality files.
-## Commands
-pytest without models, docker, browser, integration: 1510 passed, 1 skipped. web: 217 passed. `models` tests with network off: 14 passed. Own production stack (real HA, simulated WiZ, mock Google) on 127.0.0.1:8161/8163, removed. Edge probes: passed. `check_secrets.py --all`: passed.
-## Not tested
-Real Google, WiZ, people, iPhone, Safari, ProBook, LAN reachability; setup-screen camera and mic capture by hand; `tests/integration` and `tests/browser` suites (others'). Timings and memory are laptop figures. Questions: none.
+# Wave 2 retest of fix round 1: accuracy (f2ab731; BEFORE = 362a837 product code)
+**Result:** AC-17, AC-18, AC-19, TF-10 closed, on SYNTHETIC Piper voices with real faster-whisper, matcher and Resemblyzer. Skills recorded, not run. No real voice. 0 wrong actions that change something, before and after.
+Same 69 texts x 4 voices as last pass, resynthesised once (Piper varies); both codes got the same bytes. Cells: webm/mp4, before -> after.
+| Count | amy | joe | norman | ljspeech |
+| --- | --- | --- | --- | --- |
+| Jarvis heard /36 | 36/36 -> 36/36 | 36/36 -> 36/36 | 29/31 -> 34/35 | 36/35 -> 36/36 |
+| Yuki heard /24 | 12/13 -> 24/24 | 6/4 -> 24/24 | 11/11 -> 22/23 | 9/11 -> 24/24 |
+| Command right /46 | 29/30 -> 41/43 | 16/15 -> 34/31 | 17/17 -> 30/26 | 21/24 -> 38/39 |
+| Calendar add /8 | 2/2 -> 6/7 | 1/1 -> 3/2 | 0/1 -> 5/3 | 1/1 -> 6/6 |
+| Note /10 | 7/8 -> 10/10 | 1/1 -> 6/5 | 5/5 -> 7/6 | 4/5 -> 10/10 |
+| Non-commands quiet /15 | 15/15 -> 15/15 | 15/15 -> 15/15 | 15/15 -> 15/15 | 15/15 -> 15/15 |
+| Misheard device name reaching handler | 2/2 -> 3/2 | 1/1 -> 2/2 | 2/3 -> 4/6 | 2/2 -> 2/4 |
+| Own voice accepted /69 (0.75 -> 0.81) | 67/67 -> 65/65 | 66/66 -> 64/65 | 68/68 -> 65/66 | 66/66 -> 65/65 |
+| Other voices accepted /207 | 0/0 -> 0/0 | 4/4 -> 0/0 | 10/9 -> 0/0 | 0/0 -> 0/0 |
+- Wrong actions: no wrong day or time, no non-command or `no` ran. Device rows are right action, unlinked name (smart-home code unchanged, refusal not rechecked). Garbled notes are still saved as heard (`by Oat Milk`, `what are the plants?`).
+- TF-10: others 14/828 and 13/828 -> 0 and 0; top stranger 0.791, margin 0.019. Own rejects after: clips of one or two words only, incl. one `Jarvis, yes`. Real-check yes, each voice enrolled via `/api/enroll`: own saved 7/12 and 8/12 (before 5/12, 5/12; bare `Yes.` asks for a tap), others 0/36 before and after.
+- Noise, silence, junk (16 clips x 2): 0 ran, before and after; only backwards speech gave text (nonsense, `unknown`). AC-19: production compose container log has `speech_to_text_loaded cpu_threads=4 beam_size=1` (absent with old code); with empty models volume, `speech_to_text_unavailable` and `piper_unavailable` errors.
+## 45 ordinary sentences fixed beforehand (16 plain + 13 ending in day and time, each with and without `Jarvis,`, x 4 voices, per format)
+| Calendar questions | plain, name | plain, none | timed, name | timed, none |
+| --- | --- | --- | --- | --- |
+| before | 0/64 | 0/64 | 0/52 | 0/52 |
+| after | 0/64 | 0/64 | **34/52** | 0/52 |
+- Low (known D-067 risk, larger than "some"): 10 of 13 timed sentences ask, e.g. `at school on Friday at 3 pm` (title `school`), `Ed wants dinner on Friday at 7 pm`, `ad campaign goes live ...` (`core/matcher/__init__.py` `_misheard`). Not asked: `at the office`, `Ed is leaving`, `at work ... at five` (asks am or pm; build report says it asks to save). Nothing saved without yes. Fix if unwanted: drop `at`/`ed` (loses about a third of add attempts) or keep as is and judge with real voice.
+## Third personality `Friday`, real speech-to-text, after only (4 voices x 3 names x 4 commands x 2 formats)
+Hint `Friday, Jarvis, Yuki`; ran under the right name: Jarvis 31/32, Yuki 28/32, Friday 28/32 (name itself wrong once each for Jarvis and Friday; rest misheard command words).
+## Requirement text (requirements.md not edited)
+- R-044: leave to the logic result. Spoken `no` was misheard in 3-4 of 12 clips (before 2-3); nothing was saved.
+- R-046: **pass** (spoken, synthetic, real STT and speaker model, save recorded not sent): accepted `yes` / `Jarvis, yes` asked a save once; other-voice yes 0/36 saved, 0/828 accepted at 0.81. Tap and typed yes not retested by me (D-069 changed that path): take from logic.
+- R-047: **pass** (real STT, synthetic): `Friday` added by file alone runs; Yuki heard 38-39/96 before, 94-95/96 after; no name list found in `core` (only the default id and logger name). Real voices not tested.
+Not tested: real people, iPhone, Safari, ProBook, `tests/` suites. Scripts and outputs: `logs/w2r1-acc/` (`analyse.out`, `friday.out`, `container-*.log`). Images and volumes removed.
