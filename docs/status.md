@@ -3,10 +3,10 @@
 Read this first after a restart.
 
 - **Wave:** 4, deployment and final checks
-- **Now:** Archit is trying a local demo (compose project `jarvis-demo`, http://127.0.0.1:8151). Speech hints, close matches (D-075) and the voice cutoff 0.65 (D-074) come from their feedback. `deploy.sh` and `docs/deploy.md` are ready, not yet run on the ProBook.
+- **Now:** paused by Archit on 2026-12-27; nothing is running in the background. On the laptop: the real Jarvis (compose project `jarvis`, http://127.0.0.1:8000, their voice set-up copied in) and the demo (`jarvis-demo`, http://127.0.0.1:8151).
 - **Open bugs:** no critical, high or medium. Low ones are in `bugs.md`. The voice check sometimes refuses the enrolled (synthetic) voice; set the cutoff with Archit's real voice.
 - **Waiting for Archit:** see the section below. Nothing blocks the work.
-- **Next step:** Archit says who spoke in the last voice tests, picks the backup device and whether smart home goes on the ProBook, then deployment step by step with their yes to each sudo command.
+- **Next step:** Archit sets the PIN and connects their personal Google account (`google-setup.md`), then checks calendar and mail. After that: face, clicking through the screens, the extras they choose (briefing and reminders suggested), a batch of everyday wordings last, for example "how's the server doing", "any new mail", "what do I have today". The ProBook comes only when all of that works on the laptop.
 
 ## Waiting for Archit
 
