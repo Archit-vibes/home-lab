@@ -12,6 +12,7 @@ from core.app import create_app
 from core.pipeline import CommandResult
 from tests.fakes.app import FakeClock, add_skill, history, local_client, query, say, session_of, settings_for
 from tests.fakes.demo_skill import calls, with_demo
+from tests.fakes.page import PAGE, say_on_page
 
 ODD_MANIFEST = """
 name: odd
@@ -62,6 +63,7 @@ def spoken_yes(client: TestClient, clock: FakeClock, speech_seconds: float) -> C
             "yes",
             source="voice",
             session=session_of(client),
+            link=PAGE,
             speech_seconds=speech_seconds,
             recorded_at=clock.utcnow() + timedelta(seconds=1),
         )
@@ -72,7 +74,7 @@ def spoken_yes(client: TestClient, clock: FakeClock, speech_seconds: float) -> C
 
 @pytest.mark.parametrize(("seconds", "status"), [(0.999, "confirm"), (1.0, "ok")])
 def test_the_shortest_spoken_yes_that_counts(client: TestClient, clock: FakeClock, seconds: float, status: str) -> None:
-    say(client, "launch rocket")
+    say_on_page(client, "launch rocket")
     assert spoken_yes(client, clock, seconds).status == status
     assert len(calls()) == (status == "ok")
 
@@ -117,8 +119,8 @@ def test_nearly_an_answer_cancels_and_runs_nothing(client: TestClient, said: str
 
 @pytest.mark.parametrize("said", ["YES!", "  yes.  ", "Jarvis... yes?"])
 def test_punctuation_and_case_do_not_change_an_answer(client: TestClient, said: str) -> None:
-    say(client, "launch rocket")
-    assert say(client, said)["status"] == "ok"
+    say_on_page(client, "launch rocket")
+    assert say_on_page(client, said)["status"] == "ok"
     assert calls() == [("launch",)]
 
 

@@ -308,11 +308,13 @@ No am or pm asks for it; `next friday` is refused with a question (D-055); an im
 
 ```python
 async def run_text(text: str, *, source: Literal["typed","voice"], session: Session,
-                   speech_seconds: float | None = None, recorded_at: datetime | None = None) -> CommandResult
+                   speech_seconds: float | None = None, recorded_at: datetime | None = None,
+                   link: Link | None = None) -> CommandResult
 # speech_seconds: duration of detected speech, without silence. recorded_at: when recording began (clip.start).
-async def short_reply(speech_seconds: float, *, session: Session) -> CommandResult | None
-# The tap-or-say-more reply while a question is pending and the speech is too short, else None.
+async def short_reply(speech_seconds: float, *, session: Session, link: Link | None = None) -> CommandResult | None
+# The tap-or-say-more reply while a question of this connection is pending and the speech is too short, else None.
 async def answer(confirm_id: str, yes: bool, *, session: Session) -> CommandResult    # the Yes and No buttons
+async def disconnected(link: Link) -> None    # its question can no longer be answered; `Link()` is one socket
 async def record_rejected(session: Session) -> CommandResult    # history: heard_text NULL, result "rejected" (D-007)
 
 @dataclass(frozen=True)
@@ -326,8 +328,11 @@ A command runs in its own task, so a dropped connection neither cancels nor repe
 and does not change the result. A lone surrogate in a reply is replaced before it is stored or sent.
 
 **Confirmation:** one per session, in memory only: `id` (random), skill, action, args, expires after
-`confirm.expires_seconds`. Input `yes` or `no` (name optional) answers it. Any other input, with or without a name,
-cancels it and is handled normally. A newer input also voids a question that an older, slower command has yet to ask.
+`confirm.expires_seconds`. A question belongs to the connection (`/api/ws` socket) it was asked on (D-064): when that
+connection drops it is cancelled, also while it is still being made. Input `yes` or `no` (name optional), typed or
+spoken, answers it only on that same connection; anywhere else, and always over `/api/command`, it runs nothing, drops
+the question and says so. Over plain HTTP only `/api/confirm`, which names the id, answers (also a question asked over
+`/api/command`, which has no connection). Any other input, with or without a name, cancels it and is handled normally. A newer input also voids a question that an older, slower command has yet to ask.
 A typed input or a tap that the server refuses (too long or large, unreadable, busy) does both too, so nothing the person
 believes cancelled can run; a clip that is refused or rejected does neither (TF-04, BL-45).
 "Yes" removes the pending question before the action runs, so it runs once. On yes the day and time as matched are checked
@@ -395,7 +400,7 @@ GETs, pings and rejected clips never do (D-010). The session lives across reload
 | `POST /api/auth/face` | body `image/jpeg` | the same; 401 `no_match`; 429 `pin_locked` |
 | S `POST /api/auth/lock` | | `{"unlocked":false}` |
 | S `POST /api/command` | `{"text":"note x"}` | `CommandResult` |
-| S `POST /api/confirm` | `{"id":"…","answer":"yes"}` | `CommandResult`; 404 if expired or another session's |
+| S `POST /api/confirm` | `{"id":"…","answer":"yes"}` | `CommandResult`; 404 if expired, another session's or its connection is gone |
 | S `GET /api/history?limit=50` | 1-200 | `{"items":[{"id":1,"heard_text":"…","action":null,"result":"…","status":"ok","source":"typed","created_at":"…Z"}]}` newest first |
 | S `GET /api/actions` | | `{"items":[{"skill":"notes","action":"add","params":["text"],"available":true,"reason":null}]}` |
 | S `GET /api/commands` | | `{"items":[{"id":1,"phrase":"note {text}","skill":"notes","action":"add","enabled":true,"builtin":true,"available":true}]}` |
@@ -468,8 +473,8 @@ server is not working) that it can't reach Jarvis.
 For the wave 2 voice agent: the page must add a clip's entry, in send order, when it sends `clip.start`. A result for an
 id it does not know counts as the newest input, so a late older clip could clear a newer question.
 
-The page hides Yes and No when it sends an input. If the connection is lost before that input's reply, it shows them
-again (until the question expires), since it cannot know whether the input arrived.
+The page hides Yes and No when it sends an input. When the connection is lost it removes them, and once connected again
+says the question was dropped and to ask again (D-064): the server cancelled it with the connection.
 
 The page derives its states: listening while recording, thinking from `clip.end` to `result`, speaking while audio plays.
 The server checks the session again when a message arrives and before each send, and at `expires_at` asks
@@ -482,7 +487,7 @@ def load_models(settings) -> tuple[SpeechToText, Mapping[str, Synthesiser]]   # 
 def create_gateway(state) -> VoiceGateway     # state is app.state
 class ClipError(Exception): code: str         # "bad_request" | "too_large"
 class VoiceGateway:
-    async def clip(self, data: bytes, mime: str, session: Session, recorded_at: datetime) -> CommandResult
+    async def clip(self, data: bytes, mime: str, session: Session, recorded_at: datetime, *, link: Link | None = None) -> CommandResult
     async def speak(self, result: CommandResult, send: SendAudio) -> None
 SendAudio = Callable[[int, bool, bytes], Awaitable[None]]     # seq, filler, wav
 ```
@@ -629,7 +634,7 @@ R-078 R-144 R-145 R-147 R-148 R-161 R-164 R-170 R-171 R-174 R-196 R-205
   non-root, volumes `jarvis-data:/data` and `jarvis-models:/models`, and `./config`, `./skills`, `./personalities` mounted
   read-only, so a change there needs only a restart. `mem_limit: 3g`, `cpuset: "0-3"`, restart `unless-stopped`,
   `cap_drop: [ALL]`, `no-new-privileges`, a `pids_limit`, rotated logs and `memswap_limit: 3g` (no swap). uvicorn runs with
-  `--http core.main:Connections --ws-max-size 1048576 --no-proxy-headers`. `.dockerignore` and `.gitignore` keep keys,
+  `--http core.main:Connections --ws-max-size 1048576 --ws-ping-timeout 120 --no-proxy-headers` (a pong waits behind the audio frame being sent, so a slow link needs more than the default 20 s). `.dockerignore` and `.gitignore` keep keys,
   tokens, `.env` files, databases, photos, audio and `.npy` files out; avatars, `web/public/` and `docs/images/` are kept.
 - Deployment requires Docker Engine 28 or later (older ones let LAN hosts reach ports published on 127.0.0.1);
   `deploy.sh` checks it.

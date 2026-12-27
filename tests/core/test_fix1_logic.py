@@ -17,6 +17,7 @@ from core.skills.events import run_event
 from core.skills.manifest import Event
 from tests.fakes.app import FakeClock, history, local_client, query, say, session_of, settings_for
 from tests.fakes.demo_skill import calls, with_demo
+from tests.fakes.page import PAGE, say_on_page
 
 
 @pytest.fixture
@@ -147,18 +148,18 @@ def test_a_reply_with_half_a_character_can_still_be_sent(client: TestClient, mon
 @pytest.mark.parametrize("how", ["tap", "typed"])
 def test_a_yes_after_the_time_has_passed_runs_nothing(client: TestClient, clock: FakeClock, how: str) -> None:
     clock.moment += timedelta(seconds=50)
-    asked = say(client, "plan x today at 10:01 am")
+    asked = say_on_page(client, "plan x today at 10:01 am")
     clock.advance(20)
-    result = tap(client, asked["confirm"]["id"]) if how == "tap" else say(client, "yes")
+    result = tap(client, asked["confirm"]["id"]) if how == "tap" else say_on_page(client, "yes")
     assert (result["status"], result["reply"]) == ("error", "That time has already passed.")
     assert calls() == []
-    assert say(client, "yes")["reply"] == "There is nothing to confirm."
+    assert say_on_page(client, "yes")["reply"] == "There is nothing to confirm."
     assert history(client)[1]["heard_text"] == "plan {event} on {day} at {time}"
 
 
 def test_a_spoken_yes_after_the_time_has_passed_runs_nothing(client: TestClient, clock: FakeClock) -> None:
     clock.moment += timedelta(seconds=50)
-    say(client, "plan x today at 10:01 am")
+    say_on_page(client, "plan x today at 10:01 am")
     clock.advance(20)
     pipeline = client.app.state.pipeline  # type: ignore[attr-defined]
 
@@ -167,6 +168,7 @@ def test_a_spoken_yes_after_the_time_has_passed_runs_nothing(client: TestClient,
             "yes",
             source="voice",
             session=session_of(client),
+            link=PAGE,
             speech_seconds=3,
             recorded_at=clock.utcnow(),
         )

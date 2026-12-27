@@ -14,7 +14,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from core import audio, auth, voice
 from core.context import SafeLogger
 from core.middleware import COOKIE
-from core.pipeline import CommandResult, ConfirmationNotFound
+from core.pipeline import CommandResult, ConfirmationNotFound, Link
 
 router = APIRouter()
 MAX_ID = 64
@@ -66,6 +66,7 @@ class _Connection:
         self._log = SafeLogger()
         self._token = websocket.cookies.get(COOKIE)
         self._session = session
+        self._link = Link()  # a question asked here ends with this connection (D-064)
         self._sending = asyncio.Lock()
         self._closed = False
         self._clip: _Clip | None = None
@@ -90,6 +91,8 @@ class _Connection:
             self._closed = True
             watch.cancel()
             self._drop_clip()
+            # Its own task, so that it follows the inputs already started and a cancelled socket cannot lose it.
+            self._run(self._state.pipeline.disconnected(self._link))
 
     async def _check_session(self) -> bool:
         """Ask again; lock the page when the session is gone."""
@@ -192,7 +195,11 @@ class _Connection:
             await self._refuse(id, "That is too long.", "too_large")
             return
         pipeline = self._state.pipeline
-        await self._start(id, lambda: pipeline.run_text(said, source="typed", session=self._session), self._refuse)
+        await self._start(
+            id,
+            lambda: pipeline.run_text(said, source="typed", session=self._session, link=self._link),
+            self._refuse,
+        )
 
     async def _clip_start(self, id: str, mime: str) -> None:
         if self._clip:
@@ -222,7 +229,7 @@ class _Connection:
 
         async def transcribe() -> CommandResult:
             try:
-                return await gateway.clip(held.pop(), mime, self._session, recorded_at)
+                return await gateway.clip(held.pop(), mime, self._session, recorded_at, link=self._link)
             finally:
                 usage.clips -= 1
 

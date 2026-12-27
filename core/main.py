@@ -2,6 +2,7 @@
 
 import asyncio
 import socket
+import sys
 
 from fastapi import FastAPI
 from h11 import Request
@@ -17,6 +18,25 @@ LOCAL_SPARE = 8  # connections kept for this machine, so that the health check g
 # The kernel's send buffer for each connection. Bounded, so that what a client leaves unread soon shows in our own
 # buffer, and so that a slow reader is seen to take data: Linux lets a buffer it sizes itself grow to megabytes.
 SEND_BUFFER = 262_144
+# A WebSocket's messages wait until its buffer is nearly empty, but pongs do not: a client that sends pings and never
+# reads would fill memory (BS-37). Far above the largest message sent, a sentence of speech.
+SOCKET_BACKLOG = 4_194_304
+
+if sys.platform == "linux":
+    import fcntl
+    import termios
+
+    def _unacknowledged(sock: socket.socket) -> int:
+        """Of what the kernel took from us, how much the client's machine has not confirmed."""
+        try:
+            return int.from_bytes(fcntl.ioctl(sock.fileno(), termios.TIOCOUTQ, bytes(4)), sys.byteorder)
+        except (OSError, ValueError):  # the socket is closed
+            return 0
+
+else:
+
+    def _unacknowledged(sock: socket.socket) -> int:
+        return 0  # it cannot be asked here: only our own buffer is watched
 
 
 class _SendWatch:
@@ -25,10 +45,17 @@ class _SendWatch:
     `transport.close()` waits for the write buffer to empty, so it can wait for ever: only `abort()` frees the
     connection. It watches the transport, not the protocol, so it carries on when the connection becomes a
     WebSocket, and it ends by itself once the transport is closed.
+
+    The kernel takes more from our buffer only in large steps, too far apart to show that a slow reader is reading
+    (BS-36), so what it still holds counts as waiting too. The client's machine confirms that in steps as well, of up
+    to 64 KiB (6 s at 10 kB/s), so the cut comes a quarter later than `seconds`, never sooner.
     """
 
     def __init__(self, transport: asyncio.Transport, loop: asyncio.AbstractEventLoop, seconds: float) -> None:
         self._transport = transport
+        self._socket: socket.socket | None = transport.get_extra_info("socket")
+        self.backlog: int | None = None  # if set, the most that may be waiting when something more is written
+        self._cut = False
         self._loop = loop
         self._seconds = seconds
         self._written = 0
@@ -38,6 +65,11 @@ class _SendWatch:
         write = transport.write
 
         def counted(data: bytes | bytearray | memoryview) -> None:
+            if self.backlog is not None and transport.get_write_buffer_size() > self.backlog:
+                self._cut = True
+                transport.abort()
+            if self._cut:
+                return  # writing to an aborted transport only fills the log
             self._written += len(data)
             write(data)
 
@@ -49,11 +81,13 @@ class _SendWatch:
 
     def _check(self) -> None:
         waiting = self._transport.get_write_buffer_size()
+        if self._socket is not None:
+            waiting += _unacknowledged(self._socket)
         taken = self._written - waiting
         now = self._loop.time()
         if not waiting or not self._waiting or taken > self._taken:
             self._since = now
-        elif now - self._since >= self._seconds:
+        elif now - self._since >= self._seconds * 1.25:
             self._transport.abort()
             return
         self._waiting, self._taken = bool(waiting), taken
@@ -96,6 +130,8 @@ class Connections(H11Protocol):
 
     def handle_websocket_upgrade(self, event: Request) -> None:
         self._disarm()
+        if self._send_watch:
+            self._send_watch.backlog = SOCKET_BACKLOG
         super().handle_websocket_upgrade(event)
 
     def connection_lost(self, exc: Exception | None) -> None:

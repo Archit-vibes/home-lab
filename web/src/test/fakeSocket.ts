@@ -26,6 +26,13 @@ export class FakeSocket implements WebSocketLike {
     const raw = typeof message === "string" || message instanceof ArrayBuffer;
     this.onmessage?.({ data: raw ? message : JSON.stringify(message) });
   }
+  /** Lets fake time pass with the server answering pings, so that the connection stays up. */
+  passTime(ms: number, advance: (ms: number) => void): void {
+    for (let left = ms; left > 0; left -= 20_000) {
+      this.receive({ type: "pong" });
+      advance(Math.min(left, 20_000));
+    }
+  }
   drop(code = 1006): void {
     this.readyState = 3;
     this.onclose?.({ code });

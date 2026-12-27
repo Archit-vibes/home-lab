@@ -30,6 +30,7 @@ from tests.fakes.app import (
     shipped_skills,
 )
 from tests.fakes.demo_skill import calls, module, with_demo
+from tests.fakes.page import say_on_page
 
 GO = "async def go(ctx, **args):\n    return 'Went.'\n"
 
@@ -71,13 +72,13 @@ def test_a_name_that_cannot_be_saved_does_not_stop_the_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     with running(tmp_path, skills_dir=with_demo(tmp_path)) as client:
-        asked = say(client, "launch rocket")
+        asked = say_on_page(client, "launch rocket")
         lock_settings(client, monkeypatch)
         with caplog.at_level(logging.INFO, "jarvis"):
-            answered = say(client, "Yuki yes")
+            answered = say_on_page(client, "Yuki yes")
         assert (answered["status"], answered["reply"], answered["personality"]) == ("ok", "Launched.", "yuki")
         assert calls() == [("launch",)]
-        assert say(client, "Yuki, note x")["personality"] == "yuki"
+        assert say_on_page(client, "Yuki, note x")["personality"] == "yuki"
         assert asked["status"] == "confirm"
     assert "personality_not_saved personality=yuki error_type=OperationalError" in caplog.text
     assert "marker-" not in caplog.text
@@ -424,15 +425,15 @@ async def test_a_request_refused_for_room_drops_the_question(tmp_path: Path, mon
 
 
 def test_a_tap_on_an_unknown_question_keeps_the_real_one(client: TestClient) -> None:
-    asked = say(client, "launch rocket")
+    asked = say_on_page(client, "launch rocket")
     assert client.post("/api/confirm", json={"id": "other", "answer": "no"}).status_code == 404
-    assert say(client, "yes")["reply"] == "Launched."
+    assert say_on_page(client, "yes")["reply"] == "Launched."
     assert asked["status"] == "confirm"
 
 
 def test_only_the_session_that_was_refused_loses_its_question(client: TestClient) -> None:
-    say(client, "launch rocket")
+    say_on_page(client, "launch rocket")
     pipeline = client.app.state.pipeline  # type: ignore[attr-defined]
     assert client.portal is not None
     client.portal.call(pipeline.refuse, auth.Session("someone-else", None))
-    assert say(client, "yes")["reply"] == "Launched."
+    assert say_on_page(client, "yes")["reply"] == "Launched."

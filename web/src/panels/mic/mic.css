@@ -1,0 +1,21 @@
+.mic {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Big enough to hit without looking. */
+.mic button {
+  min-height: 3.5rem;
+  min-width: 9rem;
+}
+
+.mic button[aria-pressed="true"] {
+  font-weight: bold;
+  border: 3px solid #b00020;
+  border-radius: 0.5rem;
+}
+
+.mic p {
+  margin: 0;
+}
