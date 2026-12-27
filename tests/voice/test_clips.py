@@ -290,8 +290,12 @@ def test_no_audio_is_written_anywhere(app: App, tmp_path: Path, monkeypatch: pyt
         app.stt.error = RuntimeError("boom")
         speak(socket, "c3", data)
     assert list(temp.iterdir()) == []
-    files = {path.name.split(".")[0] for path in (tmp_path / "data").rglob("*") if path.is_file()}
+    kept = tmp_path / "data" / "audio"  # the set lines the app speaks, which may stay (R-096)
+    files = {
+        path.name.split(".")[0] for path in (tmp_path / "data").rglob("*") if path.is_file() and path.parent != kept
+    }
     assert files == {"jarvis"}
+    assert all(path.read_bytes().startswith(b"RIFF") and b"milk" not in path.read_bytes() for path in kept.glob("*"))
     for table in query(app.client, "SELECT name FROM sqlite_master WHERE type = 'table'"):
         for row in query(app.client, f"SELECT * FROM {table['name']}"):
             assert not any(isinstance(value, bytes) for value in row.values())

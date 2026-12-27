@@ -86,6 +86,11 @@ class FakeSynth:
         return b"RIFF" + text.encode()
 
 
-def models(stt: FakeStt | None, synth: FakeSynth | None = None) -> Models:
+def models(stt: FakeStt | None, synth: FakeSynth | None = None, kokoro: FakeSynth | None = None) -> Models:
     none: Any = None
-    return Models(stt=cast(Any, stt), speaker=none, face=none, synth={"piper": synth} if synth else {})
+    return Models(
+        stt=cast(Any, stt),
+        speaker=none,
+        face=none,
+        synth={name: one for name, one in (("piper", synth), ("kokoro", kokoro)) if one},
+    )

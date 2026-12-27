@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.config import load_settings
+from core.voice.kokoro import MODEL, VOICES
 from core.voice.stt import folder
 
 TIMEOUT_S = 60  # without any data
@@ -20,6 +21,7 @@ _WHISPER = "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d
 _PIPER = (
     "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/amy/medium"
 )
+_KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,10 @@ def _piper(name: str, sha256: str) -> ModelFile:
     return ModelFile(f"piper/{name}", f"{_PIPER}/{name}", sha256)
 
 
+def _kokoro(name: str, sha256: str) -> ModelFile:
+    return ModelFile(f"kokoro/{name}", f"{_KOKORO}/{name}", sha256)
+
+
 FILES = (
     _whisper("config.json", "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a"),
     _whisper("model.bin", "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9"),
@@ -44,6 +50,8 @@ FILES = (
     _whisper("vocabulary.txt", "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"),
     _piper("en_US-amy-medium.onnx", "cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c"),
     _piper("en_US-amy-medium.onnx.json", "27490c2197e3e7b566b051fc0b1dae21200e72b44c209731419effdbbe0789e5"),
+    _kokoro(MODEL, "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"),  # full size, never int8 (R-089)
+    _kokoro(VOICES, "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
 )
 
 

@@ -14,6 +14,7 @@ import pytest
 from core.config import Config, SttConfig
 from core.models import ModelUnavailable
 from core.voice import load_models
+from core.voice.kokoro import MODEL, VOICES, Kokoro
 from core.voice.stt import FILES, FasterWhisper, folder
 from core.voice.synth import DEFAULT_VOICE, Piper
 from tests.fakes.app import settings_for
@@ -139,3 +140,35 @@ def test_loading_the_models_never_raises_for_what_is_missing(tmp_path: Path) -> 
         stt.transcribe(SILENCE, [])
     with pytest.raises(ModelUnavailable):
         synth["piper"].synthesize("Hello.", DEFAULT_VOICE, 1.0)
+
+
+def test_kokoro_without_files_is_unavailable(tmp_path: Path) -> None:
+    with pytest.raises(ModelUnavailable):
+        Kokoro(tmp_path).synthesize("Hello.", "af_heart", 1.05)
+
+
+def test_kokoro_raises_the_pitch_and_runs_on_four_threads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (MODEL, VOICES):
+        (tmp_path / name).write_bytes(b"x")
+    asked: dict[str, Any] = {}
+
+    class Engine:
+        @classmethod
+        def from_session(cls, session: Any, voices: str) -> "Engine":
+            asked["threads"] = session.options.intra_op_num_threads
+            return cls()
+
+        def create(self, text: str, **kwargs: Any) -> tuple[Any, int]:
+            asked.update(kwargs)
+            return np.array([2.0, -2.0, 0.0], dtype=np.float32), 24_000
+
+    runtime = types.SimpleNamespace(
+        SessionOptions=types.SimpleNamespace,
+        InferenceSession=lambda path, sess_options, providers: types.SimpleNamespace(options=sess_options),
+    )
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", types.SimpleNamespace(Kokoro=Engine))
+    monkeypatch.setitem(sys.modules, "onnxruntime", runtime)
+    with wave.open(io.BytesIO(Kokoro(tmp_path).synthesize("Hello.", "af_heart", 1.25))) as heard:
+        assert (heard.getframerate(), heard.getnframes()) == (30_000, 3)
+        assert np.frombuffer(heard.readframes(3), dtype="<i2").tolist() == [32767, -32767, 0]
+    assert (asked["threads"], asked["speed"], asked["voice"]) == (4, 0.8, "af_heart")

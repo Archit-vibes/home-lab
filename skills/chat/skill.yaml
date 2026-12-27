@@ -1,0 +1,6 @@
+name: chat
+actions:
+  how_are_you:
+    phrases: ["how are you"]
+  monologue:
+    phrases: ["tell me a monologue"]

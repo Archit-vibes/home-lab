@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from core.voice.fetch import FILES, BadDownload, ModelFile, fetch, main
+from core.voice.kokoro import MODEL, VOICES
 from core.voice.stt import FILES as STT_FILES
 from core.voice.synth import DEFAULT_VOICE
 
@@ -18,12 +19,15 @@ def source(tmp_path: Path, content: bytes = b"the model", claimed: bytes = b"the
 
 
 def test_every_file_is_pinned_to_a_revision_and_a_hash() -> None:
+    release = r"github\.com/[^ ]+/releases/download/model-files-v1\.0"  # assets cannot move unseen: SHA-256
+    pinned = rf"^https://(huggingface\.co/[^ ]+/resolve/[0-9a-f]{{40}}|{release})/"
     for file in FILES:
-        assert re.search(r"^https://huggingface\.co/[^ ]+/resolve/[0-9a-f]{40}/", file.url)
+        assert re.search(pinned, file.url)
         assert re.fullmatch(r"[0-9a-f]{64}", file.sha256)
         assert file.url.endswith(file.path.rsplit("/", 1)[1])
     wanted = {f"faster-whisper-base/{name}" for name in STT_FILES}
     wanted |= {f"piper/{DEFAULT_VOICE}.onnx", f"piper/{DEFAULT_VOICE}.onnx.json"}
+    wanted |= {f"kokoro/{MODEL}", f"kokoro/{VOICES}"}  # the full-size model, no int8 one (R-089)
     assert {file.path for file in FILES} == wanted
 
 

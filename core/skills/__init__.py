@@ -124,15 +124,16 @@ class Skills:
         self._log.exception("skill_failed", exc, skill=skill)
         return SkillError(f"Something went wrong with the {skill} skill.")
 
-    async def fixed_lines(self) -> list[str]:
+    async def fixed_lines(self, personality: Personality | None = None) -> list[str]:
+        """Every skill's set lines, as said by `personality` (the active one when not given)."""
         lines: list[str] = []
         for name, skill in self._skills.items():
             function = skill.functions.get("fixed_lines")
             if function is None or self.missing(name):
                 continue
             try:
-                personality = await self._personalities.active()
-                lines.extend(await function(self.context(name, personality)))
+                speaker = personality or await self._personalities.active()
+                lines.extend(await function(self.context(name, speaker)))
             except Exception as exc:
                 self._log.exception("fixed_lines_failed", exc, skill=name)
         return lines

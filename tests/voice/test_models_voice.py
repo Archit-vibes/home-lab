@@ -22,7 +22,10 @@ from core.models import Audio, Models, ModelUnavailable, SpeechToText, Synthesis
 from core.pipeline import TOO_SHORT
 from core.text import normalize
 from core.voice import load_models
+from core.voice.sentences import MAX_CHARS
 from core.voice.synth import DEFAULT_VOICE
+from tests.auth import downloads
+from tests.auth.test_models_face import photo
 from tests.auth.test_models_voice import CLIP as SAID
 from tests.auth.test_models_voice import say as auth_say
 from tests.fakes.app import query, running
@@ -156,3 +159,32 @@ def test_the_hint_puts_no_words_into_silence_or_noise(speech: Loaded, seconds: f
     noise = np.random.default_rng(1).normal(0, 0.05, int(16_000 * seconds)).astype(np.float32)
     for sound in (np.zeros_like(noise), noise):
         assert speech[0].transcribe(sound, ["Jarvis", "Yuki"]) == ""
+
+
+def resident_peak() -> int:
+    """This process's peak resident memory, in MiB."""
+    line = next(line for line in Path("/proc/self/status").read_text().splitlines() if line.startswith("VmHWM"))
+    return int(line.split()[1]) // 1024
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # resemblyzer imports an old SciPy name
+def test_kokoro_says_a_valid_wav_with_every_model_loaded(speech: Loaded) -> None:
+    """R-089, and the peak memory with all five models in use (the container's limit is 3 GiB)."""
+    settings = load_settings()
+    speaker, face = auth.load_models(settings)
+    kokoro = load_models(settings)[1]["kokoro"]
+    speech[0].transcribe(core_audio.decode(say(speech, "amy", "What time is it?"), SAID), [])
+    speaker.embed(np.random.default_rng(1).normal(0, 0.05, 48_000).astype(np.float32))
+    face.embed(photo(downloads.SAME_1, "same-1"))
+    started = time.monotonic()
+    longest = ("Some days you give me one note and then vanish until evening, " * 4)[:MAX_CHARS]  # the most at once
+    data = kokoro.synthesize(longest, "af_heart", 1.05)
+    took = time.monotonic() - started
+    with wave.open(io.BytesIO(data)) as heard:
+        rate, frames = heard.getframerate(), heard.getnframes()
+        loud = np.abs(np.frombuffer(heard.readframes(frames), dtype="<i2")).max()
+    assert rate == 25_200 and frames / rate > 2 and loud > 3000
+    peak = resident_peak()
+    group = int(Path("/sys/fs/cgroup/memory.peak").read_text()) // 2**20
+    print(f"\nkokoro synthetic: {frames / rate:.1f} s of audio in {took:.1f} s; peak {peak} MiB, container {group} MiB")
+    assert peak < 2560
