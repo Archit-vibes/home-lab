@@ -601,7 +601,8 @@ the listener binds `0.0.0.0` inside the container and only there.
   The event `id` is the hex SHA-256 of `title|start` (so a retry cannot duplicate it, D-030). On 409 read that event: it
   counts as saved only if not `cancelled` and title and start are equal; otherwise insert with the SHA-256 of
   `title|start|n`, n = 1, 2, …, under the same rule. A lost reply says it could not confirm. The confirmation question
-  states the title, date, time, the 60-minute length and the main calendar (D-016).
+  states the title, date, time, the 60-minute length and the main calendar (D-016). A local time that the clocks skip
+  (spring forward) is refused before the question; one that occurs twice (fall back) means the first of the two.
 
 **Home Assistant:** REST at `skills.smarthome.url` with `JARVIS_HA_TOKEN`: `GET /api/states`,
 `POST /api/services/{light|switch|fan}/{turn_on|turn_off}`; after a call, read the state back before saying it is done;

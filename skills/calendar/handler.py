@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 
 from core.context import Context
@@ -41,6 +41,15 @@ def _clock_time(moment: time | datetime) -> str:
 
 def _long_date(day: date) -> str:
     return f"{day:%A} {day.day} {day:%B %Y}"
+
+
+def _skipped(day: date, at: time, zone: tzinfo) -> bool:
+    """Whether the clocks jump over this local time, so no event can start then (BL-48).
+
+    A time that occurs twice, when the clocks go back, is not skipped: the first of the two is used.
+    """
+    local = datetime.combine(day, at)
+    return local.replace(tzinfo=zone).astimezone(UTC).astimezone(zone).replace(tzinfo=None) != local
 
 
 def _line(event: Event) -> str:
@@ -82,6 +91,12 @@ async def confirm_add(ctx: Context, event: str, day: date, time: time) -> Confir
         _google(ctx).signed_in()  # better said now than after the yes
     except GoogleError as exc:
         raise SkillError(str(exc), summary=ADD_SUMMARY) from exc
+    if _skipped(day, time, ctx.clock.zone):
+        raise SkillError(
+            f"There is no {_clock_time(time)} on {_long_date(day)}: the clocks skip it. "
+            "Nothing was saved. Say another time.",
+            summary=ADD_SUMMARY,
+        )
     calendar = ctx.config.get("calendar_id", DEFAULT_CALENDAR)
     where = "your main calendar" if calendar == DEFAULT_CALENDAR else "the calendar set in the settings"
     minutes = ctx.config.get("event_minutes", DEFAULT_MINUTES)
