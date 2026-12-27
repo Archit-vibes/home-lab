@@ -1,6 +1,6 @@
 name: clock
 actions:
   time:
-    phrases: ["what time is it"]
+    phrases: ["what time is it", "what time is it now", "what's the time"]
   date:
-    phrases: ["what's the date"]
+    phrases: ["what's the date", "what's today's date"]

@@ -66,7 +66,7 @@ def test_a_removed_skill_folder_leaves_the_rest_working(stopped: Server) -> None
         assert result["status"] != "ok" and not (result["action"] or "").startswith("smarthome."), result
     listed = stopped.http.get("/api/commands").json()["items"]
     gone = [item for item in listed if item["skill"] == "smarthome"]
-    assert len(gone) == 3 and not any(item["available"] for item in gone)
+    assert len(gone) == 7 and not any(item["available"] for item in gone)
     assert all(item["available"] for item in listed if item["skill"] in ("notes", "clock"))
     assert "smarthome" not in {item["skill"] for item in stopped.http.get("/api/actions").json()["items"]}
     assert stopped.http.get("/api/skills/smarthome/devices").status_code == 404

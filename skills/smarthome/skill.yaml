@@ -3,10 +3,10 @@ requires: {env: [JARVIS_HA_TOKEN], config: [url]}
 actions:
   turn_on:
     params: [name]
-    phrases: ["turn {name} on"]
+    phrases: ["turn {name} on", "turn on {name}", "switch on {name}"]
   turn_off:
     params: [name]
-    phrases: ["turn {name} off"]
+    phrases: ["turn {name} off", "turn off {name}", "switch off {name}"]
   status:
     params: [name]
     phrases: ["is {name} on"]

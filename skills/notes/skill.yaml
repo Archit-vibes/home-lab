@@ -6,4 +6,4 @@ actions:
   read_latest:
     phrases: ["read my last note"]
   read_recent:
-    phrases: ["read my notes"]
+    phrases: ["read my notes", "read my recent notes"]

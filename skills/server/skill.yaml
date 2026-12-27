@@ -1,4 +1,4 @@
 name: server
 actions:
   status:
-    phrases: ["server status"]
+    phrases: ["server status", "what's the server status"]

@@ -2,5 +2,5 @@ name: mail
 requires: {env: [JARVIS_GOOGLE_CLIENT_ID, JARVIS_GOOGLE_CLIENT_SECRET]}
 actions:
   unread:
-    phrases: ["read my unread mail"]
+    phrases: ["read my unread mail", "do I have any unread mail", "read my unread email"]
     private: true

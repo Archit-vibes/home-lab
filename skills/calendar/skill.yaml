@@ -2,7 +2,7 @@ name: calendar
 requires: {env: [JARVIS_GOOGLE_CLIENT_ID, JARVIS_GOOGLE_CLIENT_SECRET]}
 actions:
   today:
-    phrases: ["what's on my calendar today"]
+    phrases: ["what's on my calendar today", "what's on my calendar"]
     private: true
   tomorrow:
     phrases: ["what's on my calendar tomorrow"]

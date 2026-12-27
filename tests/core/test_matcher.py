@@ -78,7 +78,6 @@ UNSURE = [
     ("not sure about that", "note {text}"),  # the only fixed word of a phrase with placeholders must be exact
     ("turn desk light off please", "turn {name} off"),  # words nothing takes
     ("turn desk light on now", "turn {name} on"),
-    ("what time is it now", "what time is it"),
     ("pln dentist on monday at 9 am", "plan {event} on {day} at {time}"),  # exact words before an event (D-053)
 ]
 NONSENSE = ["zzzz qqqq", "what do you think about rain", "hello there", "", "!!!", "ok"]
