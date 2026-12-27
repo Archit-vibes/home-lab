@@ -729,6 +729,8 @@ now, editor 20, history 25, devices 30, setup 60 (screens).
 ### Home Assistant (section 11)
 - Besides the calls of section 11: `POST /api/services/homeassistant/update_entity` to refresh a state. After a turn on
   or off the state is read back for up to 3 s before "done" is said.
+- `POST /api/template` with `{{ integration_entities('wiz') | to_json }}`: a WiZ state counts as fresh only once it has
+  been reported again after the refresh, because Home Assistant otherwise shows what it last knew (R-123).
 - Skill routes answer 404 and 409 with `core.skills.api.ApiError("not_found" | "conflict", message)`.
 - `GET …/devices` state is within 10 s of the device (R-122).
 

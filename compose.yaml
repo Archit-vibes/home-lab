@@ -40,6 +40,31 @@ services:
       start_period: 30s
       start_interval: 2s
 
+  # Smart home (compose profile `smarthome`, docs/home-assistant-setup.md). A bridge network, never host: WiZ
+  # devices are added by IP address (D-033).
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.3
+    profiles: [smarthome]
+    environment:
+      TZ: Asia/Kolkata
+    ports:
+      - "127.0.0.1:8123:8123"
+    volumes:
+      - homeassistant-config:/config
+    # The image's init runs as root and needs these; everything else is dropped.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpuset: "0-3"
+    restart: unless-stopped
+
 volumes:
   jarvis-data:
   jarvis-models:
+  homeassistant-config:
