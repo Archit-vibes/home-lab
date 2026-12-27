@@ -3,8 +3,8 @@
 A voice-operated website for one person: fixed commands, no LLM, CPU only, in Docker. Design: `docs/design.md`.
 State: wave 2 built. Commands work by text or by voice, behind a PIN or face unlock, with calendar, mail and smart
 home skills, a command editor, history, server figures and a daily backup. Tried with test services and synthetic voices
-only: not yet with a real Google account, a real WiZ device, real people, an iPhone or the ProBook. No deploy script or
-off-machine backup yet. The app is published on this machine only (`127.0.0.1`).
+only: not yet with a real Google account, a real WiZ device, real people, an iPhone or the ProBook. `deploy.sh` and the
+off-machine backup are written; installing on the ProBook is in `docs/deploy.md`. The app is published on this machine only (`127.0.0.1`).
 
 ## Setup
 

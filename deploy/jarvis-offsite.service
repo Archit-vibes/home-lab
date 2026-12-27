@@ -1,0 +1,7 @@
+# A user unit (docs/deploy.md). It expects the checkout in ~/jarvis.
+[Unit]
+Description=Encrypted copy of the Jarvis database to another device
+
+[Service]
+Type=oneshot
+ExecStart=%h/jarvis/offsite.sh

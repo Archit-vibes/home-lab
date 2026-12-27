@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily off-machine copy of the Jarvis database
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+# A run missed while the machine was off happens at the next start.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
