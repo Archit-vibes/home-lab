@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from core.config import Config
-from tests.fakes.app import history, say
+from tests.fakes.app import FakeClock, history, say
 from tests.fakes.google_app import google_app, google_env
 from tests.fakes.google_server import MockGoogle
 
@@ -175,6 +175,43 @@ def test_unclear_day_or_time_saves_nothing(tmp_path: Path, day_time: str) -> Non
         assert say(client, f"add dentist on {day_time}")["status"] == "error"
         assert say(client, "yes")["status"] == "unknown"
         assert not google.requests()
+
+
+@pytest.mark.parametrize(
+    ("zone", "command", "said"),
+    [
+        ("Europe/London", "on 28 march at 1:30 am", "1:30 AM on Sunday 28 March 2027"),
+        ("Europe/London", "on 28 march at 1 am", "1 AM on Sunday 28 March 2027"),
+        ("America/New_York", "on 14 march at 2:59 am", "2:59 AM on Sunday 14 March 2027"),
+    ],
+)
+def test_a_time_the_clocks_skip_is_refused_before_the_question(
+    tmp_path: Path, zone: str, command: str, said: str
+) -> None:
+    """BL-48."""
+    with google_app(tmp_path, clock=FakeClock(timezone=zone)) as (client, google):
+        result = say(client, f"add night train {command}")
+        assert (result["status"], result["confirm"]) == ("error", None)
+        assert result["reply"] == f"There is no {said}: the clocks skip it. Nothing was saved. Say another time."
+        assert say(client, "yes")["status"] == "unknown"
+        assert not google.requests()
+        assert "Calendar event." in [row["result"] for row in history(client)]
+
+
+@pytest.mark.parametrize(
+    ("command", "start"),
+    [
+        ("on 28 march at 12:59 am", "2027-03-28T00:59:00+00:00"),
+        ("on 28 march at 2 am", "2027-03-28T02:00:00+01:00"),
+        ("on 31 october at 1:30 am", "2027-10-31T01:30:00+01:00"),  # occurs twice: the first of the two
+    ],
+)
+def test_times_around_a_clock_change_are_saved_once(tmp_path: Path, command: str, start: str) -> None:
+    with google_app(tmp_path, clock=FakeClock(timezone="Europe/London")) as (client, google):
+        for _ in range(2):
+            assert yes(client, f"add night train {command}")["status"] == "ok"
+        (event,) = events(google)
+        assert event["start"] == {"dateTime": start, "timeZone": "Europe/London"}
 
 
 def test_a_config_length_and_calendar(tmp_path: Path) -> None:

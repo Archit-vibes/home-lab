@@ -11,6 +11,7 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 from core import auth, voice
 from core.app import create_app
 from core.config import LimitsConfig, Settings, load_settings
+from core.logs import configure_logging
 from core.models import Models
 from core.peers import is_local_peer
 
@@ -165,6 +166,7 @@ def load_models(settings: Settings) -> Models:
 
 
 def build_app() -> FastAPI:
+    configure_logging()  # before the models load, or what they log is lost (AC-19)
     settings = load_settings()
     Connections.limits = settings.config.limits
     return create_app(settings, load_models(settings))
