@@ -36,6 +36,10 @@ class FakeHomeAssistant:
     _cached: dict[str, tuple[str, int]] = field(default_factory=dict)  # state, `last_reported` when it was new
     _asked: dict[str, float] = field(default_factory=dict)  # entity id -> when its device's answer is in
     lag: int = 0  # reads of the old state before a change shows
+    late_read: float = 0  # the first template read after the next refresh is served this much later
+    stall: float = 0  # no template read is served for this long after the next refresh
+    _late: float = 0
+    _stalled_until: float = 0
     url: str = ""
     closing: threading.Event = field(default_factory=threading.Event)
     _pending: dict[str, tuple[int, str]] = field(default_factory=dict)
@@ -106,6 +110,10 @@ def _handler(fake: FakeHomeAssistant) -> type[BaseHTTPRequestHandler]:
             for prefix, seconds in fake.delay.items():
                 if self.path.startswith(prefix) or (entity and prefix == entity):
                     fake.closing.wait(seconds)
+            if self.path == "/api/template":
+                wait, fake._late = max(fake._late, fake._stalled_until - time.monotonic()), 0
+                if wait > 0:
+                    fake.closing.wait(wait)
             if self.headers.get("Authorization") != f"Bearer {fake.token}":
                 return self._reply(401, b"401: Unauthorized")
             for prefix, status in fake.fail.items():
@@ -118,6 +126,9 @@ def _handler(fake: FakeHomeAssistant) -> type[BaseHTTPRequestHandler]:
                 return self._reply(200, json.dumps(fake.render(asked["template"])).encode())
             if self.command == "POST" and self.path.endswith("/update_entity") and entity:
                 fake.reports[entity] = fake.reports.get(entity, 0) + 1
+                fake._late, fake.late_read = fake.late_read, 0
+                if fake.stall:
+                    fake._stalled_until, fake.stall = time.monotonic() + fake.stall, 0
                 if entity in fake.polled and entity not in fake.dead:
                     fake._asked[entity] = time.monotonic() + ANSWER_S
                 return self._reply(200, b"[]")
