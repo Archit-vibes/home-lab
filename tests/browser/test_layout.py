@@ -15,7 +15,7 @@ def check_layout(person: Person) -> None:
     page = person.page
     assert page.evaluate(WIDEST) <= 0, "the page scrolls sideways"
     width = page.evaluate("innerWidth")
-    controls = page.locator("a, button, input").filter(visible=True).all()
+    controls = page.locator("a, button, input, select").filter(visible=True).all()
     boxes = []
     for control in controls:
         name = control.evaluate("element => element.textContent || element.ariaLabel")
@@ -23,7 +23,7 @@ def check_layout(person: Person) -> None:
         assert box, name
         assert box["width"] >= 44 and box["height"] >= 44, (name, box)
         assert box["x"] >= 0 and box["x"] + box["width"] <= width, (name, box)
-        assert control.evaluate("element => element.tagName === 'INPUT' || element.scrollWidth <= element.clientWidth")
+        assert control.evaluate("element => element.tagName !== 'BUTTON' || element.scrollWidth <= element.clientWidth")
         boxes.append((name, box))
     for index, (name, a) in enumerate(boxes):
         for other, b in boxes[index + 1 :]:

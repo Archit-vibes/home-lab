@@ -1,0 +1,60 @@
+/* A theme word of a personality file picks the colours; any other word gets the ones below. All text is
+   near black on a very light ground. */
+:root {
+  --bg: #fafafa;
+  --tint: #e8e8e8;
+  --accent: #444;
+}
+
+:root[data-theme="blue"] {
+  --bg: #f2f7ff;
+  --tint: #d6e6ff;
+  --accent: #0b4f9e;
+}
+
+:root[data-theme="pink"] {
+  --bg: #fff3f8;
+  --tint: #ffd9e8;
+  --accent: #a3175b;
+}
+
+body {
+  background: var(--bg);
+  color: #1a1a1a;
+}
+
+h1,
+nav a {
+  color: var(--accent);
+}
+
+.personality [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.personality button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0.25rem 0.75rem 0.25rem 0.25rem;
+  border: 2px solid #777;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #1a1a1a;
+  overflow-wrap: anywhere;
+}
+
+.personality button[aria-pressed="true"] {
+  border: 3px solid var(--accent);
+  background: var(--tint);
+  font-weight: bold;
+}
+
+.personality img {
+  flex: none;
+  border-radius: 50%;
+}
