@@ -64,11 +64,8 @@ def test_the_exact_name_ignoring_case_punctuation_and_the(
 @pytest.mark.parametrize(
     ("command", "closest"),
     [
-        ("turn desk lite off", "desk light"),
         ("turn desk off", "desk"),
         ("turn disco ball on", ""),
-        ("turn the fan plugs on", "fan plug"),
-        ("is desk lite on", "desk light"),
     ],
 )
 def test_another_name_switches_nothing_and_names_the_closest(
@@ -83,6 +80,26 @@ def test_another_name_switches_nothing_and_names_the_closest(
         assert "I have no device called" in result["reply"]
         assert f"The closest is {closest}" in result["reply"]
         assert home.calls == []
+
+
+# D-075
+@pytest.mark.parametrize(
+    ("command", "reply"),
+    [
+        ("turn desk lite on", "Desk light is on."),
+        ("turn the fan plugs on", "Fan plug is on."),
+        ("is desk lite on", "Desk light is off."),
+    ],
+)
+def test_a_name_close_to_one_device_only_means_that_one(
+    tmp_path: Path, home: FakeHomeAssistant, command: str, reply: str
+) -> None:
+    home.add("light.lamp", name="Desk lamp")
+    with linked(tmp_path, home) as client:
+        client.post("/api/skills/smarthome/devices", json={"name": "desk lamp", "entity_id": "light.lamp"})
+        before = home.states["light.lamp"]
+        assert say(client, command)["reply"] == reply
+        assert home.states["light.lamp"] == before
 
 
 def test_with_nothing_linked(tmp_path: Path, home: FakeHomeAssistant) -> None:

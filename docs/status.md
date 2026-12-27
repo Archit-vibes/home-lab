@@ -3,10 +3,10 @@
 Read this first after a restart.
 
 - **Wave:** 4, deployment and final checks
-- **Now:** wave 3 is built, checked and pushed (tag `wave-3`). One agent is preparing the ProBook deployment (deploy script, rollback, encrypted backup, guide).
+- **Now:** Archit is trying a local demo (compose project `jarvis-demo`, http://127.0.0.1:8151). Speech hints, close matches (D-075) and the voice cutoff 0.65 (D-074) come from their feedback. `deploy.sh` and `docs/deploy.md` are ready, not yet run on the ProBook.
 - **Open bugs:** no critical, high or medium. Low ones are in `bugs.md`. The voice check sometimes refuses the enrolled (synthetic) voice; set the cutoff with Archit's real voice.
 - **Waiting for Archit:** see the section below. Nothing blocks the work.
-- **Next step:** deployment on the ProBook together with Archit, checks with their voice, face, iPhone, Google and devices, then `docs/FINAL_REPORT.md`.
+- **Next step:** Archit says who spoke in the last voice tests, picks the backup device and whether smart home goes on the ProBook, then deployment step by step with their yes to each sudo command.
 
 ## Waiting for Archit
 
@@ -35,3 +35,4 @@ Before each push the top orchestrator runs `scripts/check_secrets.py --all` and 
 | 2026-12-27 | wave 2, before its last three fixes | passed | Archit-vibes |
 | 2026-12-27 | tag `wave-2` | passed | Archit-vibes |
 | 2026-12-27 | wave 3, tag `wave-3` | passed | Archit-vibes |
+| 2026-12-27 | deployment scripts, Yuki's voice, voice cutoff, close matches | passed | Archit-vibes |
