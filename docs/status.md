@@ -2,11 +2,11 @@
 
 Read this first after a restart.
 
-- **Wave:** 3, personalities and connecting everything
-- **Now:** wave 2 is built, checked and pushed. Three wave 2 bugs and wave 3 are with the build orchestrator, two workers at most. Testing is light from here on (D-071).
-- **Open bugs:** 1 high (BS-38, one-line fix), 2 medium (BL-49, BL-52), the rest low. BS-38, BL-49 and BL-52 are fixed first; tag `wave-2` after that.
+- **Wave:** 4, deployment and final checks
+- **Now:** wave 3 is built, checked and pushed (tag `wave-3`). One agent is preparing the ProBook deployment (deploy script, rollback, encrypted backup, guide).
+- **Open bugs:** no critical, high or medium. Low ones are in `bugs.md`. The voice check sometimes refuses the enrolled (synthetic) voice; set the cutoff with Archit's real voice.
 - **Waiting for Archit:** see the section below. Nothing blocks the work.
-- **Next step:** fixes, tag `wave-2`, wave 3, one full run and one short hands-on check, then wave 4 (deployment, which needs Archit).
+- **Next step:** deployment on the ProBook together with Archit, checks with their voice, face, iPhone, Google and devices, then `docs/FINAL_REPORT.md`.
 
 ## Waiting for Archit
 
@@ -33,3 +33,5 @@ Before each push the top orchestrator runs `scripts/check_secrets.py --all` and 
 | 2026-12-26 | wave 1 merge, 4afbd3f and the commit after it | passed | Archit-vibes |
 | 2026-12-27 | wave 1, tag `wave-1` | passed | Archit-vibes |
 | 2026-12-27 | wave 2, before its last three fixes | passed | Archit-vibes |
+| 2026-12-27 | tag `wave-2` | passed | Archit-vibes |
+| 2026-12-27 | wave 3, tag `wave-3` | passed | Archit-vibes |
