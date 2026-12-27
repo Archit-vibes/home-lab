@@ -27,6 +27,7 @@ from core.auth import pin
 from core.auth.sessions import COOKIE
 from core.config import ROOT
 from core.db.migrate import MigrationError
+from tests.integration.serve import image_command
 
 LAB = Path(__file__).resolve().parent / "lab"
 # On Windows the venv's python.exe only starts the real one and passes on its exit. Starting that directly, as
@@ -103,6 +104,7 @@ class Server:
         self.personalities_dir = folder / "personalities"
         self.gates = folder / "gates"
         self.log_file = folder / "server.log"
+        self.routes_file = folder / "routes.json"
         self.config: dict[str, Any] = {"skills": {"lab": {"gates": str(self.gates)}}}
         self.port = 0
         self._process: subprocess.Popen[bytes] | None = None
@@ -135,9 +137,8 @@ class Server:
                 probe.bind(("127.0.0.1", 0))
                 port = probe.getsockname()[1]
             version = secrets.token_hex(8)  # tells this server from any other on the port
-            options = ["--factory", "--host", "127.0.0.1", "--port", str(port), "--workers", "1", "--no-access-log"]
             self._launch(
-                [PYTHON, "-m", "uvicorn", "core.main:build_app", *options],
+                [PYTHON, "-m", *image_command(), "--host", "127.0.0.1", "--port", str(port)],  # the last ones count
                 JARVIS_SITE_ORIGIN=f"http://127.0.0.1:{port}",
                 JARVIS_VERSION=version,
             )
@@ -197,6 +198,7 @@ class Server:
             "TEST_SKILLS_DIR": str(self.skills_dir),
             "TEST_PERSONALITIES_DIR": str(self.personalities_dir),
             "TEST_WEB_DIR": str(self.folder / "no-web"),
+            "TEST_ROUTES_FILE": str(self.routes_file),
             "PYTHONDONTWRITEBYTECODE": "1",
             "__PYVENV_LAUNCHER__": sys.executable,
             **extra,

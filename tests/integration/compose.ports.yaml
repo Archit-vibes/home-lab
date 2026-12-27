@@ -1,0 +1,20 @@
+# For test_docker_stack.py: other ports than a deployment's, so that it can run beside one. Published on 127.0.0.1 only.
+services:
+  jarvis:
+    environment:
+      JARVIS_SITE_ORIGIN: http://127.0.0.1:8151
+      JARVIS_HA_TOKEN: ${JARVIS_TEST_HA_TOKEN:-none-yet}
+    ports: !override
+      - "127.0.0.1:8151:8000"
+  homeassistant:
+    ports: !override
+      - "127.0.0.1:8152:8123"
+  mock-google:
+    ports:
+      - "127.0.0.1:8153:8080"
+  wiz-light:
+    ports: !override
+      - "127.0.0.1:8154:38899/udp"
+  wiz-plug:
+    ports: !override
+      - "127.0.0.1:8155:38899/udp"

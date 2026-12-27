@@ -6,31 +6,45 @@ import json
 import socket
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 import httpx
 import pytest
 
+from core.auth.sessions import COOKIE
 from tests.integration.harness import WAIT, Server, reset, wait_until
 
 JSON = {"Content-Type": "application/json"}
 
 
-def raw_request(server: Server, body: bytes, length: int) -> socket.socket:
-    """A POST to /api/command sent by hand, so it can be left halfway.
+@contextmanager
+def raw_request(server: Server, body: bytes, length: int) -> Iterator[socket.socket]:
+    """A signed-in POST to /api/command sent by hand, so it can be left halfway. Closed at the end, whatever happens.
 
     A whole request goes first: on Windows a reset before the server has accepted the connection ends Python's
-    listener (an asyncio fault that Linux, where Jarvis runs, does not have).
+    listener (an asyncio fault that Linux, where Jarvis runs, does not have). The body goes only after the server's
+    "100 Continue", which it sends when it starts to read a body, so after the session was accepted.
     """
-    connection = socket.create_connection(("127.0.0.1", server.port), WAIT)
-    connection.sendall(f"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{server.port}\r\n\r\n".encode())
+    token = server.http.cookies.get(COOKIE)
+    assert token, "the server is not signed in"
+    with socket.create_connection(("127.0.0.1", server.port), WAIT) as connection:
+        connection.sendall(f"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{server.port}\r\n\r\n".encode())
+        read_until(connection, b"}")
+        head = f"POST /api/command HTTP/1.1\r\nHost: 127.0.0.1:{server.port}\r\nOrigin: {server.origin}\r\n"
+        head += f"Cookie: {COOKIE}={token}\r\nExpect: 100-continue\r\n"
+        connection.sendall(f"{head}Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n".encode())
+        assert read_until(connection, b"\r\n\r\n").startswith(b"HTTP/1.1 100 ")
+        connection.sendall(body)
+        yield connection
+
+
+def read_until(connection: socket.socket, end: bytes) -> bytes:
     seen = b""
-    while not seen.endswith(b"}"):
+    while not seen.endswith(end):
         piece = connection.recv(1000)
         assert piece, seen
         seen += piece
-    head = f"POST /api/command HTTP/1.1\r\nHost: 127.0.0.1:{server.port}\r\nOrigin: {server.origin}\r\n"
-    connection.sendall(f"{head}Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n".encode() + body)
-    return connection
+    return seen
 
 
 # Two at once, and slow handlers
@@ -83,9 +97,9 @@ def test_a_command_finishes_once_after_its_websocket_is_lost(shared: Server) -> 
 
 def test_a_command_finishes_once_after_its_request_is_lost(shared: Server) -> None:
     body = json.dumps({"text": "slow job"}).encode()
-    connection = raw_request(shared, body, len(body))
-    shared.reached("job")
-    reset(connection)
+    with raw_request(shared, body, len(body)) as connection:
+        shared.reached("job")
+        reset(connection)
     shared.open("job")
     wait_until(lambda: shared.history(), "the lost command was in history")
     assert shared.history() == [("slow job", "lab.slow", "job is done.", "ok", "typed")]
@@ -93,20 +107,35 @@ def test_a_command_finishes_once_after_its_request_is_lost(shared: Server) -> No
 
 
 def test_half_a_request_or_message_runs_nothing(shared: Server) -> None:
-    body = json.dumps({"text": "note half"}).encode()
-    reset(raw_request(shared, body[:-1], len(body)))
-    raw_request(shared, body[:-1], len(body)).close()
-    page = shared.socket()
+    whole = json.dumps({"text": "note half"}).encode()
+    # Cut in the middle of the JSON, and cut where what did arrive would be a whole command.
+    for sent, length in ((whole[:-1], len(whole)), (whole, len(whole) + 1)):
+        with raw_request(shared, sent, length) as lost:
+            reset(lost)
+        with raw_request(shared, sent, length) as closed:
+            closed.shutdown(socket.SHUT_WR)
+            assert closed.recv(1000) == b""  # closed by the server too, without an answer: it is done with it
     text = json.dumps({"type": "text", "id": "c1", "text": "note half"}).encode()
-    page.connection.socket.sendall(bytes([0x81, 0x80 | len(text), 0, 0, 0, 0]) + text[:-1])
-    page.cut()
+    for sent, length in ((text[:-1], len(text)), (text, len(text) + 1)):
+        page = shared.socket()
+        assert page.alive()  # past the handshake and the session check
+        page.connection.socket.sendall(bytes([0x81, 0x80 | length, 0, 0, 0, 0]) + sent)
+        page.cut()
     clip = shared.socket()
     clip.send("clip.start", id="c1", mime="audio/webm", source="phone")
     clip.connection.send(b"x" * 1000)
+    assert clip.alive()  # the clip was taken: a refusal would have come before the pong
     clip.cut()
     assert shared.say("what time is it")["status"] == "ok"
     assert shared.notes() == []
     assert len(shared.history()) == 1
+    # The same request and frame with nothing missing do run, so it was the missing end that stopped them.
+    with raw_request(shared, whole, len(whole)) as connection:
+        assert read_until(connection, b"}").startswith(b"HTTP/1.1 200 ")
+    page = shared.socket()
+    page.connection.socket.sendall(bytes([0x81, 0x80 | len(text), 0, 0, 0, 0]) + text)
+    assert page.receive()["reply"] == "Noted."
+    assert shared.notes() == ["half", "half"]
 
 
 def test_many_lost_connections_leave_the_server_well(server: Server) -> None:
@@ -131,7 +160,8 @@ def test_many_lost_connections_leave_the_server_well(server: Server) -> None:
 @pytest.mark.parametrize("origin", [None, "null", "http://evil.example", "http://127.0.0.1:1"])
 def test_a_foreign_origin_is_refused_on_both_paths(shared: Server, origin: str | None) -> None:
     assert shared.socket(origin=origin).close_code() == 4403
-    with httpx.Client(base_url=shared.origin, trust_env=False, timeout=WAIT) as stranger:
+    # With the cookie, as a browser would send it: the origin alone must be enough to refuse.
+    with httpx.Client(base_url=shared.origin, cookies=shared.http.cookies, trust_env=False, timeout=WAIT) as stranger:
         headers = {} if origin is None else {"Origin": origin}
         response = stranger.post("/api/command", json={"text": "note stranger"}, headers=headers)
     assert (response.status_code, response.json()["error"]["code"]) == (403, "bad_origin")

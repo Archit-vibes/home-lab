@@ -61,3 +61,10 @@ wave,task,agent,start,end,minutes
 2,fix-ha,w2-fix-ha,2026-12-27T06:30:38+05:30,2026-12-27T06:46:21+05:30,15.7
 2,fix-ha2,w2-fix-ha2,2026-12-27T06:49:32+05:30,2026-12-27T07:03:50+05:30,14.3
 2,build,build-orchestrator,2026-12-27T03:25:59+05:30,2026-12-27T07:35:22+05:30,249.4
+2,quality-bug-logic,bug-logic,2026-12-27T07:37:20+05:30,2026-12-27T07:55:39+05:30,18.3
+2,quality-unit,test-unit,2026-12-27T07:37:20+05:30,2026-12-27T07:58:55+05:30,21.6
+2,quality-functional,test-functional,2026-12-27T07:37:21+05:30,2026-12-27T08:44:19+05:30,67.0
+2,quality-integration,test-integration,2026-12-27T07:37:22+05:30,2026-12-27T08:55:20+05:30,78.0
+2,quality-accuracy,accuracy,2026-12-27T07:37:21+05:30,2026-12-27T09:07:02+05:30,89.7
+2,quality-security,bug-security,2026-12-27T07:37:20+05:30,2026-12-27T09:24:44+05:30,107.4
+2,quality-pass-orchestrate,quality-orchestrator,2026-12-27T07:36:34+05:30,2026-12-27T11:28:04+05:30,231.5
