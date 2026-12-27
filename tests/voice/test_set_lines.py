@@ -66,7 +66,7 @@ def app(tmp_path: Path) -> Iterator[App]:
 def test_set_lines_are_made_ahead_and_played_without_synthesis(app: App) -> None:
     warmed(app)
     assert {FILLER, "Hi, I'm here.", "Noted.", NOT_UNDERSTOOD} <= set(said(app.kokoro))
-    assert ("Hi, I'm here.", "af_heart", 1.05) in app.kokoro.said
+    assert ("Hi, I'm here.", "jf_alpha", 1.12) in app.kokoro.said
     assert "Online and listening." in said(app.piper)
     assert list(app.cache.glob("*.wav"))
     app.piper.said.clear()

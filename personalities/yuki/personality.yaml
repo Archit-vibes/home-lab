@@ -2,8 +2,8 @@ name: Yuki
 avatar: avatar.png
 theme: pink
 voice_engine: kokoro
-voice: af_heart
-pitch: 1.05
+voice: jf_alpha
+pitch: 1.12
 greetings:
   - "Hi, I'm here."
   - "You called? Here I am."

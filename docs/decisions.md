@@ -120,3 +120,4 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 
 `kokoro-onnx` 0.6.1, which runs the Kokoro model, is MIT. It brings `phonemizer` (GPL-3.0) and `espeakng-loader` (bundles espeak-ng, GPL-3.0-or-later), also installed from PyPI only.
 | D-072 | 4 | Tool and schedule for the off-machine backup | restic / age with rsync | restic (Debian 13 package, 0.18) over SFTP on Tailscale, one setting `JARVIS_BACKUP_TARGET`, a systemd user timer; no pruning | Encryption, transfer, listing and restore in one tool; no root for the daily run | deploy agent | top orchestrator | Easy: replace `offsite.sh` |
+| D-073 | 4 | Yuki's voice: `af_heart` sounded computerised to Archit | Eight other Kokoro stock voices, played side by side | `jf_alpha`, pitch 1.12, for now. Archit will provide something later | Archit listened and chose it | Archit | Archit | Easy: two lines in the personality file |

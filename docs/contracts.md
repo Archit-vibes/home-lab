@@ -571,7 +571,7 @@ also_heard_as: []
 avatar: avatar.png              # in the folder, under 200 KB
 theme: pink                     # a word the web maps to colours
 voice_engine: kokoro            # piper | kokoro
-voice: af_heart
+voice: jf_alpha
 pitch: 1.05                     # default 1.0
 greetings: ["Hi, I'm here."]
 filler: ["Let me check."]
