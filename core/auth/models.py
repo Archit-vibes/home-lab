@@ -76,6 +76,9 @@ class SFace:
             raise images.ImageError("the image cannot be read") from exc
         if picture is None:
             raise images.ImageError("the image cannot be read")
+        # A sliver has no face in it, and shrinking it would leave a side of 0 pixels (BS-40).
+        if min(picture.shape[:2]) * min(_DETECT_SIDES) < max(picture.shape[:2]):
+            raise images.ImageError("the image is too narrow to hold a face")
         for side in _DETECT_SIDES:
             scale = min(1.0, side / max(picture.shape[:2]))
             small = (

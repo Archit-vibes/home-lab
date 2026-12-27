@@ -52,7 +52,8 @@ def jpeg_size(data: bytes, max_pixels: int = MAX_PIXELS) -> tuple[int, int]:
             raise ImageError("the image is coded in a way that is not accepted")
         length = int.from_bytes(data[at : at + 2])
         if length < 2 or at + length > len(data):
-            break
+            # Never accept here: a decoder carries on past a length it cannot use, into what was not looked at.
+            raise ImageError("the image has a segment with a broken length")
         if marker in _FRAMES:
             if size is not None or length < 8:
                 raise ImageError("the image has more than one frame, or a broken one")

@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core.auth.models import SFace
-from core.images import ImageError
+from core.images import ImageError, jpeg_size
 from core.models import Embedding
 from tests.auth import jpegs
 from tests.auth.conftest import App
@@ -52,6 +52,20 @@ def test_a_many_scan_photo_is_refused_at_once_by_both_routes(jarvis: App, enroll
 def test_the_model_refuses_it_before_decoding(tmp_path: Path, bomb: bytes) -> None:
     with pytest.raises(ImageError):  # no model files are there: nothing was asked of them
         SFace(tmp_path).embed(bomb)
+
+
+@pytest.mark.parametrize("segment", [b"\xff\xfe\x00\x00", b"\xff\xfe\x00\x01", b"\xff\xfe\xff\xff"])
+def test_a_broken_segment_length_is_refused_not_taken_as_the_end(segment: bytes) -> None:
+    whole = jpegs.encode(64, 64)
+    scan = whole.index(b"\xff\xda")
+    with pytest.raises(ImageError):  # what follows it was never walked (BS-38)
+        jpeg_size(whole[:scan] + segment + whole[scan:])
+
+
+def test_a_sliver_is_refused_before_it_is_shrunk_to_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(SFace, "load", lambda self: (None, None))
+    with pytest.raises(ImageError):
+        SFace(tmp_path).embed(jpegs.encode(4000, 1, grey=True))
 
 
 @pytest.fixture
