@@ -2,11 +2,11 @@
 
 Read this first after a restart.
 
-- **Wave:** 2, dashboard, voice, unlock, calendar and mail, smart devices
-- **Now:** wave 2 fix round 1: the build orchestrator fixes the ten open bugs (D-066 to D-069). Nothing of wave 2 is pushed yet.
-- **Open bugs:** 2 high (BS-38, AC-17), 4 medium (BL-47, TF-10, TF-11, AC-18), 4 low (TF-12, BL-48, AC-19, TU-04).
+- **Wave:** 3, personalities and connecting everything
+- **Now:** wave 2 is built, checked and pushed. Three wave 2 bugs and wave 3 are with the build orchestrator, two workers at most. Testing is light from here on (D-071).
+- **Open bugs:** 1 high (BS-38, one-line fix), 2 medium (BL-49, BL-52), the rest low. BS-38, BL-49 and BL-52 are fixed first; tag `wave-2` after that.
 - **Waiting for Archit:** see the section below. Nothing blocks the work.
-- **Next step:** retest, top orchestrator check, push, tag `wave-2`, then wave 3.
+- **Next step:** fixes, tag `wave-2`, wave 3, one full run and one short hands-on check, then wave 4 (deployment, which needs Archit).
 
 ## Waiting for Archit
 
@@ -32,3 +32,4 @@ Before each push the top orchestrator runs `scripts/check_secrets.py --all` and 
 | 2026-12-26 | 882922c | passed | Archit-vibes |
 | 2026-12-26 | wave 1 merge, 4afbd3f and the commit after it | passed | Archit-vibes |
 | 2026-12-27 | wave 1, tag `wave-1` | passed | Archit-vibes |
+| 2026-12-27 | wave 2, before its last three fixes | passed | Archit-vibes |
