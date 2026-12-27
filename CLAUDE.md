@@ -26,10 +26,18 @@ Check the design doc, the prompt, the code and current library docs first. If th
 
 Run `bash scripts/timing.sh start <wave> <task> <agent>` when you begin and `bash scripts/timing.sh stop <wave> <task> <agent>` when you end. Use names without spaces or commas. Never type times from memory.
 
+## Light testing (Archit, 2026-12-27; wins over any heavier test rule in this repo)
+
+- This is a personal project with one user. Keep testing and token use low.
+- Per wave: the builders test their own area, then one full suite run and one short hands-on check of the main features.
+- No multi-agent test passes, attack rounds or repeated retests. Write a few tests that matter, not every case.
+- Fix what breaks normal use, loses data or lets someone else in. List the rest as known small issues.
+- Keep reports to a few lines.
+
 ## Commands and this laptop
 
-- Make slow work finish sooner by running independent parts at the same time (for example `pytest -n 4`, or lint, unit tests and web tests in one call). Run every check you normally would. Never skip, trim or weaken one to save time.
-- While you work, run the tests of the area you are changing. Run the full suite before you hand in and after every merge. Use `-n 8` when nobody else is running tests, otherwise the default `-n 4`.
+- Make slow work finish sooner by running independent parts at the same time (for example `pytest -n 4`, or lint, unit tests and web tests in one call).
+- While you work, run the tests of the area you are changing. The build orchestrator runs the full suite once, after the last merge of a wave. Use `-n 8` when nobody else is running tests, otherwise the default `-n 4`.
 - Memory is shared, about 16 GB in total. Only one agent at a time may run speech or face models or the full Docker setup, so mark those tests `models` or `docker` and run them on their own, not in parallel. Speed measurements also run alone.
 - Aim for scripts that measure or check something to finish in about a minute, unless a reliable answer needs longer.
 - Stop only processes and containers you started.
