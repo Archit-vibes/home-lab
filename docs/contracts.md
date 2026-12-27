@@ -731,7 +731,9 @@ now, editor 20, history 25, devices 30, setup 60 (screens).
   or off the state is read back for up to 3 s before "done" is said.
 - `POST /api/template` reads the live `last_reported` of the WiZ entities: a WiZ state counts as fresh only once it has
   been reported again after the refresh, because Home Assistant otherwise shows what it last knew (R-123). The one in
-  `GET /api/states` does not move while the state is unchanged.
+  `GET /api/states` does not move while the state is unchanged. The refresh itself reports once, so two new report
+  times are needed. Where the only new one was read more than 0.35 s after the refresh was sent, the device is asked
+  once more; unproven counts as not responding.
 - Skill routes answer 404 and 409 with `core.skills.api.ApiError("not_found" | "conflict", message)`.
 - `GET …/devices` state is within 10 s of the device (R-122).
 

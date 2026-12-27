@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import time
 from pathlib import Path
 
 import pytest
@@ -187,3 +188,43 @@ def test_two_askers_at_once_are_not_fooled_by_each_other(home: FakeHomeAssistant
             await http.close()
 
     assert asyncio.run(ask_twice()) == [{"switch.wiz_plug"}] * 2
+
+
+@pytest.mark.parametrize("dead", [False, True])
+@pytest.mark.parametrize("lateness", ["late_read", "stall"])
+def test_a_late_first_read_does_not_change_the_verdict(
+    tmp_path: Path, home: FakeHomeAssistant, lateness: str, dead: bool
+) -> None:
+    """One read, or all reads for a while, are served 1 s after the refresh: the answer is then already in them."""
+    home.states["switch.wiz_plug"] = "on"
+    if dead:
+        home.dead.add("switch.wiz_plug")
+    with linked(tmp_path, home) as client:
+        setattr(home, lateness, 1.0)
+        reply = say(client, "is fan plug on")["reply"]
+        assert reply == ("Fan plug is not responding." if dead else "Fan plug is on.")
+
+
+# All of Home Assistant slow: the reads keep their place behind the refresh. Only the reads slow: no proof either
+# way, so never the old state (R-123).
+@pytest.mark.parametrize(
+    ("slow", "dead", "states"),
+    [
+        ("/api/", False, ["off", "on", "off"]),
+        ("/api/", True, ["off", "offline", "off"]),
+        ("/api/template", False, ["offline", "offline", "off"]),
+        ("/api/template", True, ["offline", "offline", "off"]),
+    ],
+)
+def test_every_read_a_second_late(
+    tmp_path: Path, home: FakeHomeAssistant, slow: str, dead: bool, states: list[str]
+) -> None:
+    home.states["switch.wiz_plug"] = "on"
+    if dead:
+        home.dead.add("switch.wiz_plug")
+    with linked(tmp_path, home) as client:
+        home.delay[slow] = 1
+        started = time.monotonic()
+        items = client.get(f"{ROUTES}/devices").json()["items"]
+        assert time.monotonic() - started < 10  # R-122
+        assert [item["state"] for item in items] == states
