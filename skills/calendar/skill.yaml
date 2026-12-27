@@ -3,12 +3,15 @@ requires: {env: [JARVIS_GOOGLE_CLIENT_ID, JARVIS_GOOGLE_CLIENT_SECRET]}
 actions:
   today:
     phrases: ["what's on my calendar today", "what's on my calendar"]
+    close_match: true
     private: true
   tomorrow:
     phrases: ["what's on my calendar tomorrow"]
+    close_match: true
     private: true
   add:
     params: [event, day, time]
     phrases: ["add {event} on {day} at {time}"]
+    close_match: true
     confirm: true
     private: true

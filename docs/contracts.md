@@ -67,7 +67,7 @@ pin: {min_digits: 6, max_attempts: 5, lock_minutes: 15}
 limits: {text_chars: 2000, phrase_chars: 200, clip_seconds: 30, clip_bytes: 5242880, image_bytes: 2097152,
   connections: 96, header_seconds: 10, body_seconds: 60, send_seconds: 60, open_body_bytes: 33554432, sockets: 64, open_clips: 4,
   clip_open_seconds: 90, pending_commands: 256}   # what clients may hold at once (BS-25)
-match: {cutoff: 85, margin: 5, suggest_cutoff: 60}
+match: {cutoff: 85, margin: 5, suggest_cutoff: 60, run_cutoff: 70, run_lead: 10}
 confirm: {expires_seconds: 60}
 outbound_timeout_s: 10
 personalities: {default: jarvis, name_similarity: 75}
@@ -152,6 +152,7 @@ actions:
     phrases: ["note {text}", "write down {text}"]
     confirm: false                # default false
     private: false                # default false
+    close_match: false            # default false; may run on a close match (section 6, D-075)
 events:                           # default []
   - {name: tick, every_seconds: 30}     # or {name: brief, cron: "0 8 * * *"} (config time zone); private: false
 ```
@@ -299,6 +300,11 @@ read as "add" for actions with `confirm: true`; "at" and "Ed" not before an arti
 Input with words that no fixed word or placeholder takes is never a `Match`. All fixed
 words exact beats any fuzzy score; then more fixed words wins. `Match` needs score >= `cutoff` and, unless it is exact, a
 lead of `margin` over the best other action or arguments; otherwise `Suggestion` if >= `suggest_cutoff`, else None.
+
+**Close match (D-075).** Where that would be a `Suggestion`, the closest command is a `Match` when its action has
+`close_match: true`, its score is >= `run_cutoff` and leads every other action by `run_lead`. A phrase with placeholders
+also needs `confirm: true` (it asks first) and every fixed word of three letters or fewer heard. Without the flag the
+suggestion stays. Spoken and typed input alike. "yes" and "no" are never matched this way.
 
 **Day and time** (`core/matcher/daytime.py`), split at the last valid `on {day} at {time}`; `on` may be left out before
 `today` or `tomorrow`. Days: today, tomorrow, a weekday (next one; today only if the time is ahead), `5 March`, `March 5`,
@@ -624,8 +630,9 @@ the listener binds `0.0.0.0` inside the container and only there.
 
 **Home Assistant:** REST at `skills.smarthome.url` with `JARVIS_HA_TOKEN`: `GET /api/states`,
 `POST /api/services/{light|switch|fan}/{turn_on|turn_off}`; after a call, read the state back before saying it is done;
-`unavailable` is offline. Device names match exactly after normalising and dropping a leading "the" (D-037);
-otherwise nothing runs and the reply names the closest linked name. Bridge
+`unavailable` is offline. Device names match after normalising and dropping a leading "the" (D-037), else
+by closeness (D-075): "this", "that" or "my" before the last word or words of exactly one name; else the better of `fuzz.ratio` with and without spaces >= 75, 10 ahead of every other device, and the
+same numbers. Otherwise nothing runs and the reply names the closest linked name. Bridge
 network, port `127.0.0.1:8123`, devices added by IP, tested with push on and off (D-033).
 
 Outside text (titles, subjects, senders) is only ever data: it never goes back into the pipeline.

@@ -66,12 +66,12 @@ RIGHT = [
     ("note, .env and -5 (ok)!", "notes", "add", {"text": ".env and -5 (ok)!"}),
     ("turn desk-light, off", "demo", "switch_off", {"name": "desk-light"}),
     ("read,my last-note", "notes", "read_latest", {}),
+    ("read my last note now", "notes", "read_latest", {}),  # close enough, and only tells (D-075)
+    ("what time is", "clock", "time", {}),
 ]
 UNSURE = [
     ("reed last nots please now", "read my last note"),
     ("turn desk light of", "turn {name} off"),
-    ("read my last note now", "read my last note"),
-    ("what time is", "what time is it"),
     ("launch", "launch rocket"),
     ("note", "note {text}"),
     ("nite buy milk", "note {text}"),

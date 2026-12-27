@@ -85,6 +85,7 @@ class _Command:
     skill: str
     action: str
     asks: bool  # for a yes or no, before anything is done
+    close: bool = False  # may run on a close match
 
 
 class Matcher:
@@ -114,7 +115,8 @@ class Matcher:
                 private.update(parsed.fixed[0][:1])
             if row["enabled"]:
                 asks = bool(declared and declared.confirm)
-                commands.append(_Command(row["phrase"], parsed, row["skill"], row["action"], asks))
+                close = bool(declared and declared.close_match)
+                commands.append(_Command(row["phrase"], parsed, row["skill"], row["action"], asks, close))
         self._commands, self.private_first_words = commands, frozenset(private)
 
     def spoken_words(self) -> list[str]:
@@ -190,7 +192,24 @@ class Matcher:
         closest, command = max(ranked, key=lambda pair: (pair[0].score, pair[0].exact, pair[0].fixed_count))
         if closest.score < self._config.suggest_cutoff:
             return None
+        if self._close_enough(closest, command, ranked):
+            if closest.error:
+                return BadArgs(command.skill, command.action, command.phrase, closest.error)
+            return Match(command.skill, command.action, closest.args, command.phrase, closest.score)
         return Suggestion(command.phrase, closest.score)
+
+    def _close_enough(
+        self, closest: scoring.Candidate, command: _Command, ranked: list[tuple[scoring.Candidate, _Command]]
+    ) -> bool:
+        """True when an unclear input may run this command (D-075). With placeholders, only one that asks first and
+        whose words of three letters or fewer were all heard: what is saved or switched is never guessed."""
+        if not command.close or closest.score < self._config.run_cutoff:
+            return False
+        if command.parsed.slots and not (command.asks and closest.eligible):
+            return False
+        action = (command.skill, command.action)
+        others = (other.score for other, found in ranked if (found.skill, found.action) != action)
+        return closest.score - max(others, default=0.0) >= self._config.run_lead
 
     def _contested(self, ranked: list[tuple[scoring.Candidate, _Command]]) -> bool:
         """True when another action, or other arguments, come too close to the first."""

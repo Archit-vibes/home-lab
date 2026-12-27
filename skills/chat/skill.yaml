@@ -2,5 +2,7 @@ name: chat
 actions:
   how_are_you:
     phrases: ["how are you", "how are you doing"]
+    close_match: true
   monologue:
     phrases: ["tell me a monologue", "tell me a story", "tell me something"]
+    close_match: true

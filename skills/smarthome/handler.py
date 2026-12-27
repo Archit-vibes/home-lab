@@ -10,7 +10,7 @@ from core.context import Context
 from core.skills.api import SkillError
 from integrations.homeassistant import Entity, HomeAssistant, HomeAssistantError, NotResponding
 
-from .devices import Device, client, closest, linked, name_key, url_problem
+from .devices import Device, client, closest, linked, meant, name_key, url_problem
 
 READ_BACK_S = 3.0  # how long a switched device may take to report it (contracts section 14)
 READ_EVERY_S = 0.25
@@ -26,12 +26,14 @@ def _sentence(text: str) -> str:
 
 
 async def _device(ctx: Context, name: str) -> Device:
-    """The device with exactly this name (D-037); anything else switches nothing."""
+    """The device with this name, or the only one clearly meant by it (D-037, D-075); else nothing is switched."""
     devices = await linked(ctx)
     key = name_key(name)
     for device in devices:
         if device.name_key == key:
             return device
+    if found := meant(key, devices):
+        return found
     nearest = closest(key, devices)
     if nearest is None:
         raise SkillError("No devices are linked yet. Add one on the Devices screen.")
