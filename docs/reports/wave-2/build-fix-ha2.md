@@ -6,8 +6,7 @@
   then every 250 ms). Alive = two new report times: the refresh's own and the device's answer.
 - If only one new time was seen and its read arrived after 0.35 s, ask once more (2 s window). Unproven = not
   responding (R-123). An early read with no answer is not asked again, so a dead device is as quick as before.
-- Files: `integrations/homeassistant/__init__.py`, `tests/fakes/homeassistant.py` (`late_read`, `stall`),
-  `tests/smarthome/test_routes.py`, `docs/contracts.md` (section 14, Home Assistant).
+- Files: `integrations/homeassistant/__init__.py`, `tests/fakes/homeassistant.py` (`late_read`, `stall`), `tests/smarthome/test_routes.py`, `docs/contracts.md` (section 14, Home Assistant).
 ## Measured (real HA, under the machine lock, laptop otherwise idle): first read arrival after sending the refresh
 | device | tries | min / median / max | verdict | whole check |
 |---|---|---|---|---|
@@ -19,8 +18,7 @@
 - Without the second ask: 1 failed (`stall`, live), so it is needed.
 - `pytest tests/smarthome skills/smarthome/tests -m "not docker"`: 106 passed.
 - `pytest -m docker -n 0 tests/smarthome`: 15 passed (before a line-wrap of the new test; no code change after).
-- `scripts/check.py`: ruff, format, mypy, web lint, types, tests (217), build pass; pytest 1611 passed, 1 skipped,
-  **8 failed** in `tests/integration` (confirmations 7, connections 1): same files and counts as the earlier report.
+- `scripts/check.py`: ruff, format, mypy, web lint, types, tests (217), build pass; pytest 1611 passed, 1 skipped, **8 failed** in `tests/integration` (confirmations 7, connections 1): same files and counts as the earlier report.
 ## Every read late (fake, 1 s)
 - All of HA slow: a live device shows its real state, a dead one "not responding"; devices list under 10 s.
 - Only the template reads slow, refresh not: nothing can be proven, so a live WiZ device is called not responding.
