@@ -103,7 +103,8 @@ class Matcher:
         """The skill and action behind a suggested phrase."""
         return next(((c.skill, c.action) for c in self._commands if c.phrase == phrase), None)
 
-    def match(self, text: str, now: datetime) -> Match | Suggestion | BadArgs | None:
+    def match(self, text: str, now: datetime, *, spoken: bool = False) -> Match | Suggestion | BadArgs | None:
+        """`spoken`: the words came from speech to text (D-067)."""
         said = words(text)
         if not said:
             return None

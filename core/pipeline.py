@@ -266,7 +266,7 @@ class Pipeline:
         if named and not rest:
             return await self._finish(turn, "ok", Reply(random.choice(named.greetings), fixed=True))
         # Off the event loop: a long sentence can take a while to lay the phrases over.
-        match await asyncio.to_thread(self._matcher.match, rest, self._clock.now()):
+        match await asyncio.to_thread(self._matcher.match, rest, self._clock.now(), spoken=turn.source == "voice"):
             case Match(skill, action, args, phrase):
                 return await self._execute(turn, _Command(skill, action, args, phrase), confirmed=False)
             case BadArgs(skill, action, phrase, message):
