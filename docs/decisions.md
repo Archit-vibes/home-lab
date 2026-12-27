@@ -102,3 +102,9 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | Kokoro-82M v1.0 ONNX and voices | Apache-2.0 | https://huggingface.co/hexgrad/Kokoro-82M | 2026-12-26 |
 | YuNet `face_detection_yunet_2023mar.onnx` (face finding) | MIT | https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet | 2026-12-26 |
 | SFace `face_recognition_sface_2021dec.onnx` (face match) | Apache-2.0; training data not stated on the model page | https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface | 2026-12-26 |
+| Silero VAD (inside faster-whisper, drops non-speech) | MIT | https://github.com/snakers4/silero-vad | 2026-12-27 |
+| Test input only, never committed or shipped: Piper `en_US-joe-medium` | CC0 dataset (model card) | https://huggingface.co/rhasspy/piper-voices (commit 6992629d) | 2026-12-27 |
+| Test input only: Piper `en_US-norman-medium`, `en_US-ljspeech-medium` | Public-domain datasets (model cards) | https://huggingface.co/rhasspy/piper-voices (commit 6992629d) | 2026-12-27 |
+| Test input only: NASA portraits s87-45893, S92-40463, S84-37256 | NASA imagery, generally not copyrighted | https://images.nasa.gov | 2026-12-27 |
+
+`piper-tts` 1.9.2, the program that runs the Piper voices, is GPL-3.0-or-later. It is installed from PyPI into the image and not copied into this repo.

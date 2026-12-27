@@ -1,8 +1,10 @@
 # Jarvis
 
 A voice-operated website for one person: fixed commands, no LLM, CPU only, in Docker. Design: `docs/design.md`.
-State: wave 1. Typed commands work for notes, time and date. No voice and no unlock yet, so the app serves this
-machine only (`127.0.0.1`) and refuses to start for any other site origin.
+State: wave 2 built. Commands work by text or by voice, behind a PIN or face unlock, with calendar, mail and smart
+home skills, a command editor, history, server figures and a daily backup. Tried with test services and synthetic voices
+only: not yet with a real Google account, a real WiZ device, real people, an iPhone or the ProBook. No deploy script or
+off-machine backup yet. The app is published on this machine only (`127.0.0.1`).
 
 ## Setup
 
@@ -43,6 +45,23 @@ the app 3 GB and no swap: a container that passes it is killed and restarted.
 Settings are in `config/jarvis.yaml`; secrets go in `.env`, which is never committed. `npm run dev --prefix web`
 serves the page with live reload and passes `/api` to port 8000.
 
+## First use
+
+In Docker, once: fetch the models into their volume (pinned, checked by SHA-256, about 250 MB) and set the PIN.
+
+```sh
+docker compose run --rm jarvis python -m core.voice.fetch
+docker compose run --rm jarvis python -m core.auth.fetch
+docker compose restart jarvis
+docker compose exec jarvis python -m core.auth.set_pin     # asks twice; also ends every session
+docker compose exec jarvis python -m core.auth.clear_lock  # after too many wrong tries
+```
+
+Face and voice are then enrolled in the page's set-up screen. Calendar and mail need your own Google client
+([docs/google-setup.md](docs/google-setup.md)). Smart home needs Home Assistant, the compose profile `smarthome`
+([docs/home-assistant-setup.md](docs/home-assistant-setup.md)). A backup can be made by hand with
+`docker compose exec jarvis python -m core.dashboard.backup`.
+
 ## Skills and personalities
 
 A skill is a folder in `skills/` with `skill.yaml`, `handler.py` and, if it needs them, `routes.py`, `migrations/`
@@ -74,6 +93,10 @@ python -m pytest -m browser
 Setup already installed what they need. They build the page, start their own servers on free ports with temporary
 data, and use the installed Microsoft Edge, so no browser is downloaded. Without Edge, run `playwright install chromium`
 once and set `JARVIS_TEST_BROWSER=chromium`. The iPhone size is Chromium with the phone's screen and touch, not Safari.
+
+The tests that load real models run in the app's image, and take the machine lock themselves:
+`python scripts/test_models.py`. Anything else that uses Docker, a model or port 8000 while others work goes through
+`python scripts/machine_lock.py --name <you> -- <command>`.
 
 ## Before every push
 
