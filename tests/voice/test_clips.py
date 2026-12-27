@@ -65,7 +65,7 @@ def test_speech_without_a_name_at_the_start_runs_nothing(app: App, said: str) ->
     assert notes(app) == []
 
 
-def test_another_voice_runs_nothing_and_nothing_said_is_kept(app: App) -> None:
+def test_another_voice_runs_nothing_and_nothing_said_is_kept(app: App, caplog: pytest.LogCaptureFixture) -> None:
     app.stt.texts = ["Jarvis, note the secret password"]
     app.check.accept = False
     with connect(app.client) as socket:
@@ -75,6 +75,7 @@ def test_another_voice_runs_nothing_and_nothing_said_is_kept(app: App) -> None:
     row = history(app.client)[0]
     assert (row["status"], row["heard_text"], row["result"]) == ("rejected", None, "rejected")
     assert "password" not in str(history(app.client))
+    assert "clip_checked" in caplog.text and "password" not in caplog.text
 
 
 def test_with_the_real_check_and_no_voice_profile_nothing_runs(tmp_path: Path) -> None:

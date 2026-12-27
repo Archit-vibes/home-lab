@@ -23,7 +23,7 @@ The speech packages are installed only in the Docker image.
 ```sh
 npm run build --prefix web
 # The same flags as the Dockerfile, plus the event loop (see below). http://127.0.0.1:8000
-uvicorn core.main:build_app --factory --http core.main:Connections --ws-max-size 1048576 --no-proxy-headers --no-access-log --loop asyncio:SelectorEventLoop
+uvicorn core.main:build_app --factory --http core.main:Connections --ws-max-size 1048576 --ws-ping-timeout 120 --no-proxy-headers --no-access-log --loop asyncio:SelectorEventLoop
 # or in Docker
 JARVIS_VERSION=$(git rev-parse --short HEAD) docker compose up -d --build
 ```

@@ -634,7 +634,7 @@ R-078 R-144 R-145 R-147 R-148 R-161 R-164 R-170 R-171 R-174 R-196 R-205
   non-root, volumes `jarvis-data:/data` and `jarvis-models:/models`, and `./config`, `./skills`, `./personalities` mounted
   read-only, so a change there needs only a restart. `mem_limit: 3g`, `cpuset: "0-3"`, restart `unless-stopped`,
   `cap_drop: [ALL]`, `no-new-privileges`, a `pids_limit`, rotated logs and `memswap_limit: 3g` (no swap). uvicorn runs with
-  `--http core.main:Connections --ws-max-size 1048576 --no-proxy-headers`. `.dockerignore` and `.gitignore` keep keys,
+  `--http core.main:Connections --ws-max-size 1048576 --ws-ping-timeout 120 --no-proxy-headers` (a pong waits behind the audio frame being sent, so a slow link needs more than the default 20 s). `.dockerignore` and `.gitignore` keep keys,
   tokens, `.env` files, databases, photos, audio and `.npy` files out; avatars, `web/public/` and `docs/images/` are kept.
 - Deployment requires Docker Engine 28 or later (older ones let LAN hosts reach ports published on 127.0.0.1);
   `deploy.sh` checks it.

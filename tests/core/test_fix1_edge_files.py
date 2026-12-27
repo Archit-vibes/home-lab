@@ -102,6 +102,7 @@ def test_the_server_flags_of_the_image_and_the_readme() -> None:
         assert "--no-proxy-headers" in flags
         assert f"--ws-max-size {ws.MAX_FRAME_BYTES}" in flags
         assert "--http core.main:Connections" in flags
+        assert "--ws-ping-timeout 120" in flags  # or slow links lose spoken replies
 
 
 def test_the_limits_fit_beside_the_models() -> None:

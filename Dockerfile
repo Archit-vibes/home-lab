@@ -40,4 +40,6 @@ ARG JARVIS_VERSION=dev
 ENV JARVIS_VERSION=$JARVIS_VERSION
 USER jarvis
 EXPOSE 8000
-CMD ["uvicorn", "core.main:build_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--http", "core.main:Connections", "--ws-max-size", "1048576", "--no-proxy-headers", "--no-access-log"]
+# Ping timeout: a pong waits behind the audio frame being sent, and at 10 kB/s a 700 KB frame takes 70 s. With the
+# default of 20 s such a reply was cut after two frames of three.
+CMD ["uvicorn", "core.main:build_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--http", "core.main:Connections", "--ws-max-size", "1048576", "--ws-ping-timeout", "120", "--no-proxy-headers", "--no-access-log"]

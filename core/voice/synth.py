@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import io
+import json
 import wave
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,9 @@ from typing import Any
 from core.models import ModelUnavailable
 
 DEFAULT_VOICE = "en_US-amy-medium"
+# The app has four cores. Set, because when it is left to itself onnxruntime also pins its threads to cores, which a
+# container limited to some of them refuses, with a line of errors each time.
+THREADS = 4
 
 
 class Piper:
@@ -31,9 +35,17 @@ class Piper:
             raise ModelUnavailable(f"missing voice files for {voice}")
         try:
             package = importlib.import_module("piper_tts")
+            onnxruntime = importlib.import_module("onnxruntime")
         except ImportError as exc:
             raise ModelUnavailable("piper-tts is not installed") from exc
-        loaded = self._voices[voice] = package.PiperVoice.load(model)
+        # As `PiperVoice.load` does it, which takes no session options.
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = THREADS
+        config = json.loads(model.with_name(f"{model.name}.json").read_text(encoding="utf-8"))
+        loaded = self._voices[voice] = package.PiperVoice(
+            session=onnxruntime.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"]),
+            config=package.PiperConfig.from_dict(config),
+        )
         return loaded
 
     def synthesize(self, text: str, voice: str, pitch: float) -> bytes:

@@ -101,7 +101,7 @@ def test_a_reader_slower_than_the_kernels_steps_is_not_cut(served: Served) -> No
         client.sendall(b"GET /big.bin HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
         started, got = time.monotonic(), 0
         while time.monotonic() - started < 8 * SEND_SECONDS:
-            piece = client.recv(4096)
-            assert piece, f"cut after {got} bytes"
-            got += len(piece)
+            got += len(client.recv(4096))
+            # Asked of the server: after a cut the client still reads what the kernel holds, for many seconds.
+            assert served.uvicorn.server_state.connections, f"cut after {got} bytes"
             time.sleep(0.1)  # about 40 KB/s: a step of the kernel's (some 170 KB) takes over 4 s

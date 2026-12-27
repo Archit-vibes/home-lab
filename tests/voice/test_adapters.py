@@ -1,6 +1,7 @@
 """The faster-whisper and Piper adapters against stand-in packages, and `load_models`."""
 
 import io
+import json
 import sys
 import types
 import wave
@@ -75,14 +76,13 @@ def test_speech_to_text_without_its_files_or_package_is_unavailable(
 
 
 class Voice:
-    loads: ClassVar[list[Path]] = []
+    loads: ClassVar[list[tuple[str, int]]] = []  # the model file and the number of threads
     scales: ClassVar[list[float | None]] = []
     config = types.SimpleNamespace(sample_rate=22_050, length_scale=1.0)
 
-    @classmethod
-    def load(cls, path: Path) -> "Voice":
-        cls.loads.append(path)
-        return cls()
+    def __init__(self, session: tuple[str, int], config: Any) -> None:
+        assert config == {"made": "from the voice's file"}
+        self.loads.append(session)
 
     def synthesize(self, text: str, syn_config: Any = None) -> list[Any]:
         self.scales.append(syn_config and syn_config.length_scale)
@@ -93,10 +93,19 @@ class Voice:
 def piper(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Piper:
     Voice.loads.clear()
     Voice.scales.clear()
-    package = types.SimpleNamespace(PiperVoice=Voice, SynthesisConfig=types.SimpleNamespace)
+    package = types.SimpleNamespace(
+        PiperVoice=Voice,
+        PiperConfig=types.SimpleNamespace(from_dict=dict),
+        SynthesisConfig=types.SimpleNamespace,
+    )
     monkeypatch.setitem(sys.modules, "piper_tts", package)
-    for name in (f"{DEFAULT_VOICE}.onnx", f"{DEFAULT_VOICE}.onnx.json"):
-        (tmp_path / name).write_bytes(b"x")
+    onnxruntime = types.SimpleNamespace(
+        SessionOptions=types.SimpleNamespace,
+        InferenceSession=lambda path, sess_options, providers: (path, sess_options.intra_op_num_threads),
+    )
+    monkeypatch.setitem(sys.modules, "onnxruntime", onnxruntime)
+    (tmp_path / f"{DEFAULT_VOICE}.onnx").write_bytes(b"x")
+    (tmp_path / f"{DEFAULT_VOICE}.onnx.json").write_text(json.dumps({"made": "from the voice's file"}), "utf-8")
     return Piper(tmp_path)
 
 
@@ -111,7 +120,7 @@ def test_piper_gives_a_wav_and_shifts_pitch(piper: Piper, pitch: float, rate: in
             2,
             200,
         )
-    assert len(Voice.loads) == 1 and Voice.scales == [scale, scale]
+    assert [threads for _, threads in Voice.loads] == [4] and Voice.scales == [scale, scale]
 
 
 def test_an_unknown_voice_is_unavailable(piper: Piper) -> None:

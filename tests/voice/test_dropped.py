@@ -74,7 +74,8 @@ class Page:
 
     def cut(self) -> None:
         """Gone the hard way: a TCP reset, no closing handshake."""
-        self.connection.socket.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("HH", 1, 0))
+        linger = struct.pack("HH" if sys.platform == "win32" else "ii", 1, 0)  # the C struct differs
+        self.connection.socket.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
         self.connection.socket.close()
 
 

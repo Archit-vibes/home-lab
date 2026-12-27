@@ -47,7 +47,8 @@ class _SendWatch:
     WebSocket, and it ends by itself once the transport is closed.
 
     The kernel takes more from our buffer only in large steps, too far apart to show that a slow reader is reading
-    (BS-36), so what it still holds counts as waiting too.
+    (BS-36), so what it still holds counts as waiting too. The client's machine confirms that in steps as well, of up
+    to 64 KiB (6 s at 10 kB/s), so the cut comes a quarter later than `seconds`, never sooner.
     """
 
     def __init__(self, transport: asyncio.Transport, loop: asyncio.AbstractEventLoop, seconds: float) -> None:
@@ -86,7 +87,7 @@ class _SendWatch:
         now = self._loop.time()
         if not waiting or not self._waiting or taken > self._taken:
             self._since = now
-        elif now - self._since >= self._seconds:
+        elif now - self._since >= self._seconds * 1.25:
             self._transport.abort()
             return
         self._waiting, self._taken = bool(waiting), taken
