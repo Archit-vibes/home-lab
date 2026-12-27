@@ -106,7 +106,7 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | faster-whisper `base` (Systran conversion of OpenAI Whisper base) | MIT | https://huggingface.co/Systran/faster-whisper-base | 2026-12-26 |
 | Resemblyzer `pretrained.pt` | Apache-2.0 (repo); no separate statement for the weights | https://github.com/resemble-ai/Resemblyzer | 2026-12-26 |
 | Piper `en_US-amy-medium` | Not confirmed (card says "See URL"); personal use, not redistributed | https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/amy/medium | 2026-12-26 |
-| Kokoro-82M v1.0 ONNX and voices | Apache-2.0 | https://huggingface.co/hexgrad/Kokoro-82M | 2026-12-26 |
+| Kokoro-82M v1.0 ONNX and voices | Apache-2.0 | https://huggingface.co/hexgrad/Kokoro-82M (files: kokoro-onnx release `model-files-v1.0`, full size, pinned by SHA-256) | 2026-12-27 |
 | YuNet `face_detection_yunet_2023mar.onnx` (face finding) | MIT | https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet | 2026-12-26 |
 | SFace `face_recognition_sface_2021dec.onnx` (face match) | Apache-2.0; training data not stated on the model page | https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface | 2026-12-26 |
 | Silero VAD (inside faster-whisper, drops non-speech) | MIT | https://github.com/snakers4/silero-vad | 2026-12-27 |
@@ -117,3 +117,5 @@ Columns: who recommended it / who decided it (build orchestrator, quality orches
 | Test input only: NASA portraits s87-45893, S92-40463, S84-37256 | NASA imagery, generally not copyrighted | https://images.nasa.gov | 2026-12-27 |
 
 `piper-tts` 1.9.2, the program that runs the Piper voices, is GPL-3.0-or-later. It is installed from PyPI into the image and not copied into this repo.
+
+`kokoro-onnx` 0.6.1, which runs the Kokoro model, is MIT. It brings `phonemizer` (GPL-3.0) and `espeakng-loader` (bundles espeak-ng, GPL-3.0-or-later), also installed from PyPI only.

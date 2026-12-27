@@ -107,10 +107,13 @@ async def _services(app: FastAPI, loaded: Sequence[Skill], log: SafeLogger) -> A
         dashboard.schedule(scheduler, state)
         scheduler.start()
         state.ready = True
+        warming = asyncio.create_task(state.voice.warm())  # set lines as audio, without holding up the start
         try:
             yield
         finally:
             state.ready = False
+            warming.cancel()
+            await asyncio.wait([warming])
             scheduler.shutdown(wait=False)
             await asyncio.sleep(0)  # the scheduler stops on the next turn of the loop
             await pipeline.close()

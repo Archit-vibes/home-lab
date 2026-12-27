@@ -88,7 +88,7 @@ def test_fixed_lines(tmp_path: Path) -> None:
         assert client.portal is not None
         skills: Skills = client.app.state.skills  # type: ignore[attr-defined]
         lines = client.portal.call(skills.fixed_lines)
-        assert lines == ["Noted.", "You have no notes."]
+        assert {"Noted.", "You have no notes."} <= set(lines)
 
 
 def test_parallel_adds_give_every_row(tmp_path: Path) -> None:

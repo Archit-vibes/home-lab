@@ -31,9 +31,25 @@ NOT_ASKED_YET = "I hadn't asked yet when you said that. Please answer again."
 REJECTED = "Sorry, I only listen to Archit."
 NOT_HERE = "That question was not asked here, so nothing was run. Please ask again."
 NOT_SHOWN = "That question was not on your screen, so nothing was run. Please ask again."
+# Every set line of this file, so that its audio can be made ahead (contracts section 10).
+SET_LINES = (
+    NOT_UNDERSTOOD,
+    NOTHING_TO_CONFIRM,
+    CANCELLED,
+    TOO_SHORT,
+    NOT_ASKED_YET,
+    REJECTED,
+    NOT_HERE,
+    NOT_SHOWN,
+    PASSED,
+)
 
 Source = Literal["typed", "voice"]
 _Result = TypeVar("_Result")
+
+
+def name_first(name: str) -> str:
+    return f"Please say a name first, for example {name}."
 
 
 @dataclass(frozen=True)
@@ -193,7 +209,7 @@ class Pipeline:
             source="voice",
         )
         return CommandResult(
-            "confirm", TOO_SHORT, personality.id, action=action, confirm=pending.confirm, touches=False
+            "confirm", TOO_SHORT, personality.id, action=action, confirm=pending.confirm, fixed=True, touches=False
         )
 
     async def answer(self, confirm_id: str, yes: bool, *, session: Session, order: int | None = None) -> CommandResult:
@@ -220,7 +236,7 @@ class Pipeline:
         await history.add(
             self._db, self._clock, heard=None, action=None, result="rejected", status="rejected", source="voice"
         )
-        return CommandResult("rejected", REJECTED, personality.id)
+        return CommandResult("rejected", REJECTED, personality.id, fixed=True)
 
     async def close(self) -> None:
         """Let running commands finish."""
@@ -297,14 +313,14 @@ class Pipeline:
                 self._log.exception("personality_not_saved", exc, personality=named.id)
         turn = _Turn(session, source, said, named or await self._personalities.active(), number, link)
         if unanswered:
-            return await self._finish(turn, "unknown", Reply(unanswered))
+            return await self._finish(turn, "unknown", Reply(unanswered, fixed=True))
         if word in ("yes", "no"):
             if pending and refusal == NOT_ASKED_YET and shown != pending.confirm.id:
                 refusal = f"{refusal} {pending.question}"  # the buttons come back, so the question is said with them
             return await self._answer(turn, pending, word == "yes", refusal)
         if source == "voice" and not named:
-            reply = f"Please say a name first, for example {turn.personality.name}."
-            return await self._finish(turn, "unknown", Reply(reply), unheard=self._starts_private(rest))
+            reply = Reply(name_first(turn.personality.name), fixed=True)
+            return await self._finish(turn, "unknown", reply, unheard=self._starts_private(rest))
         if named and not rest:
             return await self._finish(turn, "ok", Reply(random.choice(named.greetings), fixed=True))
         # Off the event loop: a long sentence can take a while to lay the phrases over.
@@ -325,7 +341,9 @@ class Pipeline:
                     unheard=self._starts_private(rest),
                 )
             case None:
-                return await self._finish(turn, "unknown", Reply(NOT_UNDERSTOOD), unheard=self._starts_private(rest))
+                return await self._finish(
+                    turn, "unknown", Reply(NOT_UNDERSTOOD, fixed=True), unheard=self._starts_private(rest)
+                )
 
     def _starts_private(self, said: str) -> bool:
         """Unclear input that may be a private command: its words are not stored."""
@@ -373,18 +391,23 @@ class Pipeline:
 
     async def _answer(self, turn: _Turn, pending: _Pending | None, yes: bool, refusal: str | None) -> CommandResult:
         if not pending:
-            return await self._finish(turn, "unknown", Reply(NOTHING_TO_CONFIRM))
+            return await self._finish(turn, "unknown", Reply(NOTHING_TO_CONFIRM, fixed=True))
         command = pending.command
         action = f"{command.skill}.{command.action}"
         template = self._private(command.skill, command.action, command.phrase)
         if refusal:  # the question stays
             return await self._finish(
-                turn, "confirm", Reply(refusal), action=action, template=template, confirm=pending.confirm
+                turn,
+                "confirm",
+                Reply(refusal, fixed=refusal in SET_LINES),  # not with the question after it
+                action=action,
+                template=template,
+                confirm=pending.confirm,
             )
         if not yes:
-            return await self._finish(turn, "cancelled", Reply(CANCELLED), action=action, template=template)
+            return await self._finish(turn, "cancelled", Reply(CANCELLED, fixed=True), action=action, template=template)
         if passed(pending.matched, self._clock.now()):  # it was ahead when asked (D-015)
-            return await self._finish(turn, "error", Reply(PASSED), action=action, template=template)
+            return await self._finish(turn, "error", Reply(PASSED, fixed=True), action=action, template=template)
         return await self._execute(turn, command, confirmed=True)
 
     async def _execute(self, turn: _Turn, command: _Command, *, confirmed: bool) -> CommandResult:
@@ -401,7 +424,9 @@ class Pipeline:
                 question = await self._skills.confirm(skill, name, command.args, context)
                 # A newer input, or the loss of its connection, voided it before it was asked.
                 if self._latest[turn.session.id] != turn.number or (turn.link and turn.link.closed):
-                    return await self._finish(turn, "cancelled", Reply(CANCELLED), action=action, template=template)
+                    return await self._finish(
+                        turn, "cancelled", Reply(CANCELLED, fixed=True), action=action, template=template
+                    )
                 expires = self._clock.utcnow() + timedelta(seconds=self._config.confirm.expires_seconds)
                 pending = PendingConfirm(secrets.token_urlsafe(16), expires)
                 asked = _Command(skill, name, question.args, command.phrase)

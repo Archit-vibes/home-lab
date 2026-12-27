@@ -1,13 +1,16 @@
 """One spoken command: decode, check the voice beside transcribing, then run it. And speak a reply.
 
-No audio is written to disk, and nothing said in a rejected clip is kept (contracts sections 8 and 14).
+No command audio is written to disk, and nothing said in a rejected clip is kept (contracts sections 8 and 14).
+Only the spoken audio of set lines is kept (contracts section 10).
 """
 
 from __future__ import annotations
 
 import asyncio
+import random
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 
 from starlette.datastructures import State
@@ -15,8 +18,10 @@ from starlette.datastructures import State
 from core import audio, auth
 from core.auth import Session
 from core.context import SafeLogger
-from core.models import Audio, ModelUnavailable, SpeechToText, run
-from core.pipeline import CommandResult, Link, Pipeline
+from core.models import Audio, ModelUnavailable, SpeechToText, Synthesiser, run
+from core.personalities import Personality
+from core.pipeline import SET_LINES, CommandResult, Link, Pipeline, name_first
+from core.voice.cache import AudioCache
 from core.voice.sentences import sentences
 
 SendAudio = Callable[[int, bool, bytes], Awaitable[None]]  # seq, filler, wav
@@ -44,6 +49,21 @@ class VoiceGateway:
     def __init__(self, state: State) -> None:
         self._state = state
         self._log = SafeLogger()
+        self._cache = AudioCache(state.settings.data_dir / "audio")
+        self._live = 0  # clips and replies being worked on; nothing is made ahead meanwhile
+        self._idle = asyncio.Event()
+        self._idle.set()
+
+    @contextmanager
+    def _busy(self) -> Iterator[None]:
+        self._live += 1
+        self._idle.clear()
+        try:
+            yield
+        finally:
+            self._live -= 1
+            if not self._live:
+                self._idle.set()
 
     async def clip(
         self,
@@ -78,7 +98,8 @@ class VoiceGateway:
         if not seconds:
             return await self._say_again()
 
-        heard, accepted = await self._check_and_transcribe(stt, samples)
+        with self._busy():
+            heard, accepted = await self._check_and_transcribe(stt, samples)
         if not accepted:
             short = await pipeline.short_reply(seconds, session=session, link=link, order=order, shown=shown)
             return short or await pipeline.record_rejected(session)
@@ -135,10 +156,13 @@ class VoiceGateway:
     async def _say_again(self) -> CommandResult:
         """`rejected`: no history, the session is not extended and a pending question stays."""
         personality = await self._state.personalities.active()
-        return CommandResult("rejected", SAY_AGAIN, personality.id)
+        return CommandResult("rejected", SAY_AGAIN, personality.id, fixed=True)
 
     async def speak(self, result: CommandResult, send: SendAudio) -> None:
-        """One WAV for each sentence, each sent before the next is made. Raises if synthesis fails."""
+        """One WAV for each sentence, each sent before the next is made. Raises if synthesis fails.
+
+        A live Kokoro answer is slow to start, so "Let me check." goes first (R-097).
+        """
         models = self._state.models
         personality = self._state.personalities.get(result.personality)
         if not models or not personality:
@@ -146,11 +170,64 @@ class VoiceGateway:
         engine = models.synth.get(personality.voice_engine)
         if engine is None:  # not installed: the text stands
             return
-        try:
-            for seq, sentence in enumerate(sentences(result.reply)):
-                wav = await run(
-                    personality.voice_engine, engine.synthesize, sentence, personality.voice, personality.pitch
-                )
-                await send(seq, False, wav)
-        except ModelUnavailable as exc:
-            self._log.exception("speech_unavailable", exc)
+        pieces = sentences(result.reply)
+        with self._busy():
+            try:
+                seq = 0
+                live = pieces and not result.fixed and personality.voice_engine == "kokoro"
+                if live and not await asyncio.to_thread(self._cache.has, *self._key(personality, pieces[0])):
+                    for sentence in sentences(random.choice(personality.filler)):
+                        await send(seq, True, await self._wav(engine, personality, sentence, keep=True))
+                        seq += 1
+                for sentence in pieces:
+                    await send(seq, False, await self._wav(engine, personality, sentence, keep=result.fixed))
+                    seq += 1
+            except ModelUnavailable as exc:
+                self._log.exception("speech_unavailable", exc)
+
+    @staticmethod
+    def _key(personality: Personality, sentence: str) -> tuple[str, str, float, str]:
+        return personality.voice_engine, personality.voice, personality.pitch, sentence
+
+    async def _wav(self, engine: Synthesiser, personality: Personality, sentence: str, *, keep: bool) -> bytes:
+        """The kept audio of a sentence, else made now. `keep`: it is a set line."""
+        key = self._key(personality, sentence)
+        wav = await asyncio.to_thread(self._cache.read, *key)
+        if wav is None:
+            wav = await run(personality.voice_engine, engine.synthesize, sentence, personality.voice, personality.pitch)
+            if keep:
+                await asyncio.to_thread(self._cache.write, *key, wav)
+        return wav
+
+    async def warm(self) -> None:
+        """Make the audio of every set line ahead, the active personality's first (R-096).
+
+        One sentence at a time and only while no command is in hand, so a live one waits for one sentence at most.
+        """
+        models = self._state.models
+        if not models:
+            return
+        active = await self._state.personalities.active()
+        for personality in sorted(self._state.personalities.all(), key=lambda one: one.id != active.id):
+            engine = models.synth.get(personality.voice_engine)
+            if engine is None:
+                continue
+            try:
+                if load := getattr(engine, "load", None):  # Kokoro: now, not at the first command
+                    await run(personality.voice_engine, load)
+                lines = [
+                    *personality.filler,
+                    *personality.greetings,
+                    *(line for replies in personality.replies.values() for line in replies),
+                    *SET_LINES,
+                    SAY_AGAIN,
+                    name_first(personality.name),
+                    *await self._state.skills.fixed_lines(personality),
+                ]
+                for sentence in dict.fromkeys(piece for line in lines for piece in sentences(line)):
+                    await self._idle.wait()
+                    if not await asyncio.to_thread(self._cache.has, *self._key(personality, sentence)):
+                        await self._wav(engine, personality, sentence, keep=True)
+            except Exception as exc:  # they are then made when first said
+                self._log.exception("audio_not_made_ahead", exc, personality=personality.id)
+        self._log.info("set_lines_ready")
