@@ -28,6 +28,7 @@ class _Clip:
     id: str
     mime: str
     recorded_at: datetime  # when recording began
+    shown: str | None  # the question the page was showing when recording began
     data: bytearray = field(default_factory=bytearray)
     dropped: bool = False  # over the limit: the rest is ignored
 
@@ -56,6 +57,12 @@ def _encodable(value: object) -> bool:
         except UnicodeEncodeError:
             return False
     return True
+
+
+def _shown(message: dict[str, Any]) -> str | None:
+    """The id of the question the page says it is showing."""
+    shown = message.get("confirm_id")
+    return shown if isinstance(shown, str) else None
 
 
 class _Connection:
@@ -141,7 +148,8 @@ class _Connection:
     async def _refuse(self, id: str, message: str, code: str = "bad_request") -> None:
         """An error for a typed text or a tap, which also drops the pending question (contracts section 6)."""
         # Started before anything is awaited, so that it takes effect in the order the messages arrived.
-        dropped = self._run(self._state.pipeline.refuse(self._session))
+        order = self._state.pipeline.stamp(self._session)
+        dropped = self._run(self._state.pipeline.refuse(self._session, order=order))
         await self._error(id, message, code)
         await dropped
 
@@ -174,14 +182,17 @@ class _Connection:
             return
         match message:
             case {"type": "text", "text": str(said)}:
-                await self._typed(id, said)
+                await self._typed(id, said, _shown(message))
             case {"type": "confirm", "confirm_id": str(confirm_id), "answer": "yes" | "no" as answer}:
                 pipeline = self._state.pipeline
+                order = pipeline.stamp(self._session)
                 await self._start(
-                    id, lambda: pipeline.answer(confirm_id, answer == "yes", session=self._session), error
+                    id,
+                    lambda: pipeline.answer(confirm_id, answer == "yes", session=self._session, order=order),
+                    error,
                 )
             case {"type": "clip.start", "mime": str(mime), "source": "phone" | "laptop"}:
-                await self._clip_start(id, mime)
+                await self._clip_start(id, mime, _shown(message))
             case {"type": "clip.end"}:
                 await self._clip_end(id)
             case {"type": "clip.cancel"}:
@@ -190,18 +201,21 @@ class _Connection:
             case _:
                 await error(id, "Not a message.")
 
-    async def _typed(self, id: str, said: str) -> None:
+    async def _typed(self, id: str, said: str, shown: str | None) -> None:
         if len(said) > self._limits.text_chars:
             await self._refuse(id, "That is too long.", "too_large")
             return
         pipeline = self._state.pipeline
+        order = pipeline.stamp(self._session)
         await self._start(
             id,
-            lambda: pipeline.run_text(said, source="typed", session=self._session, link=self._link),
+            lambda: pipeline.run_text(
+                said, source="typed", session=self._session, link=self._link, order=order, shown=shown
+            ),
             self._refuse,
         )
 
-    async def _clip_start(self, id: str, mime: str) -> None:
+    async def _clip_start(self, id: str, mime: str, shown: str | None) -> None:
         if self._clip:
             await self._error(id, "One clip at a time.")
         elif audio.container(mime) is None:
@@ -210,7 +224,7 @@ class _Connection:
             await self._error(id, "Jarvis is busy. Try again.")
         else:
             self._usage.clips += 1
-            self._clip = _Clip(id, mime, self._state.clock.utcnow())
+            self._clip = _Clip(id, mime, self._state.clock.utcnow(), shown)
             loop = asyncio.get_running_loop()
             self._clip_deadline = loop.call_later(self._limits.clip_open_seconds, self._expire_clip)
 
@@ -225,11 +239,15 @@ class _Connection:
         self._take_clip()
         gateway: voice.VoiceGateway = self._state.voice
         held = [bytes(clip.data)]  # popped, so that the audio is freed once it is transcribed
-        mime, recorded_at, usage = clip.mime, clip.recorded_at, self._usage
+        mime, recorded_at, shown, usage = clip.mime, clip.recorded_at, clip.shown, self._usage
+        # The clip is given now, so what is sent while it is transcribed is newer than it (D-068).
+        order = self._state.pipeline.stamp(self._session)
 
         async def transcribe() -> CommandResult:
             try:
-                return await gateway.clip(held.pop(), mime, self._session, recorded_at, link=self._link)
+                return await gateway.clip(
+                    held.pop(), mime, self._session, recorded_at, link=self._link, order=order, shown=shown
+                )
             finally:
                 usage.clips -= 1
 

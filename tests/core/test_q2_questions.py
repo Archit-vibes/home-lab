@@ -30,6 +30,7 @@ class Asker:
     def __init__(self, client: TestClient, clock: FakeClock) -> None:
         self.client = client
         self.clock = clock
+        self.shown: dict[Link | None, str | None] = {}  # the question each page has on its screen
         self.session = session_of(client)
         self.pipeline: Pipeline = client.app.state.pipeline  # type: ignore[attr-defined]
         self.least: float = client.app.state.settings.config.voice_check.confirm_min_seconds  # type: ignore[attr-defined]
@@ -40,8 +41,10 @@ class Asker:
 
     def say(self, text: str, link: Link | None, **voice: Any) -> CommandResult:
         voice.setdefault("source", "typed")
+        voice.setdefault("shown", self.shown.get(link))
         run = partial(self.pipeline.run_text, text, session=self.session, link=link, **voice)
         result: CommandResult = self._call(run)
+        self.shown[link] = result.confirm.id if result.confirm else None
         return result
 
     def spoken(self, text: str, link: Link, seconds: float) -> CommandResult:
@@ -58,7 +61,7 @@ class Asker:
         return found
 
     def short(self, seconds: float, link: Link | None) -> CommandResult | None:
-        run = partial(self.pipeline.short_reply, seconds, session=self.session, link=link)
+        run = partial(self.pipeline.short_reply, seconds, session=self.session, link=link, shown=self.shown.get(link))
         found: CommandResult | None = self._call(run)
         return found
 

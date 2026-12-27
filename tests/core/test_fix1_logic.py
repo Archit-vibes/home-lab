@@ -17,7 +17,7 @@ from core.skills.events import run_event
 from core.skills.manifest import Event
 from tests.fakes.app import FakeClock, history, local_client, query, say, session_of, settings_for
 from tests.fakes.demo_skill import calls, with_demo
-from tests.fakes.page import PAGE, say_on_page
+from tests.fakes.page import PAGE, on_screen, say_on_page
 
 
 @pytest.fixture
@@ -169,6 +169,7 @@ def test_a_spoken_yes_after_the_time_has_passed_runs_nothing(client: TestClient,
             source="voice",
             session=session_of(client),
             link=PAGE,
+            shown=on_screen(client),
             speech_seconds=3,
             recorded_at=clock.utcnow(),
         )

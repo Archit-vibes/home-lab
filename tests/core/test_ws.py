@@ -127,7 +127,7 @@ class Gateway(voice.VoiceGateway):
         self.clips: list[tuple[bytes, str, datetime]] = []
 
     async def clip(
-        self, data: bytes, mime: str, session: auth.Session, recorded_at: datetime, *, link: object = None
+        self, data: bytes, mime: str, session: auth.Session, recorded_at: datetime, **given: object
     ) -> CommandResult:
         self.clips.append((data, mime, recorded_at))
         return CommandResult(self.status, "heard", "jarvis", touches=self.touches)

@@ -69,6 +69,34 @@ function setup({ mime = "audio/mp4", seconds = () => Promise.resolve(30), refuse
 }
 
 describe("mic", () => {
+  it("names the question that was on the screen when recording began (D-069)", async () => {
+    const { mic, conversation, talk, flush, last } = setup();
+    conversation.setDraft("launch rocket");
+    conversation.submit();
+    const typed = conversation.get().entries[0]?.id ?? "";
+    const confirm = { id: "k1", expires_at: "2026-01-01T00:01:00Z" };
+    last().receive(result(typed, { status: "confirm", confirm }));
+    await talk();
+    expect(last().json().at(-1)).toMatchObject({ type: "clip.start", confirm_id: "k1" });
+    expect(conversation.get().confirm).toBeNull();
+    void mic.tap();
+    await flush();
+  });
+
+  it("is the newest input from clip.end, not from clip.start (D-068)", async () => {
+    const { mic, conversation, talk, flush, last } = setup();
+    await talk();
+    conversation.setDraft("launch rocket");
+    conversation.submit();
+    const typed = conversation.get().entries.at(-1)?.id ?? "";
+    const confirm = { id: "k1", expires_at: "2026-01-01T00:01:00Z" };
+    last().receive(result(typed, { status: "confirm", confirm }));
+    expect(conversation.get().confirm).toEqual(confirm);
+    void mic.tap();
+    await flush();
+    expect(conversation.get().confirm).toBeNull();
+  });
+
   it.each(["audio/webm;codecs=opus", "audio/mp4"])("sends a %s recording between clip.start and clip.end", async (mime) => {
     const { mic, talk, part, flush, sent, last, conversation } = setup({ mime });
     await talk();

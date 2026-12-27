@@ -31,7 +31,19 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
   let state: ConversationState = { entries: [], draft: "", confirm: null, connection: socket.state, notice: null };
   let expiry: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
-  // The place in `entries`, which is in the order sent, of the newest input that has had a say on the question.
+  // Where each input stands in the order the server is given them. A recording is given at `clip.end`, so it
+  // moves behind what was sent while it was being made (D-068).
+  const places = new Map<string, number>();
+  let last = 0;
+  const give = (id: string) => {
+    last += 1;
+    places.set(id, last);
+    return last;
+  };
+  const placeOf = (id: string) => places.get(id) ?? -1;
+  /** The inputs at `place` or after it. */
+  const since = (place: number) => state.entries.filter((entry) => placeOf(entry.id) >= place);
+  // The place of the newest input that has had a say on the question.
   let newest = 0;
   // Whether the question's expiry could be trusted when it arrived, so that it has a timer.
   let timed = false;
@@ -62,9 +74,13 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
     update({ confirm });
   };
 
-  /** Every input answers or cancels a pending question, so it is hidden as soon as one is sent. */
-  const hideConfirm = () => {
-    newest = state.entries.length;
+  // A question went with the lost connection: said, once there is one to ask it again on, until the next input.
+  let lost = false;
+
+  /** Every input answers or cancels a pending question, so it is hidden as soon as one is given. */
+  const hideConfirm = (id: string) => {
+    newest = give(id);
+    lost = false;
     if (state.confirm) hidden = { confirm: state.confirm, timed, place: newest };
     setConfirm(null);
   };
@@ -85,10 +101,8 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
   /** A clip that was refused or rejected: the question is still there if nothing else was sent since it was hidden. */
   const ranNothing = (id: string) => {
     inert.add(id);
-    if (hidden && state.entries.slice(hidden.place).every((entry) => inert.has(entry.id))) showHidden();
+    if (hidden && since(hidden.place).every((entry) => inert.has(entry.id))) showHidden();
   };
-
-  const placeOf = (id: string) => state.entries.findIndex((entry) => entry.id === id);
 
   const setReply = (id: string, command: string, reply: string) => {
     const known = state.entries.some((entry) => entry.id === id);
@@ -103,22 +117,19 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
     });
   };
 
-  // A question went with the lost connection: said once there is a connection to ask it again on.
-  let lost = false;
-
   const onEvent = (event: SocketEvent) => {
     switch (event.type) {
       case "state":
         update({
           connection: event.state,
-          notice: event.state !== "open" ? state.notice : lost ? ASK_AGAIN : null,
+          // Nothing may cover what the connection is doing.
+          notice: event.state === "open" && lost ? ASK_AGAIN : null,
           entries:
             event.state === "open"
               ? state.entries
               : state.entries.map((entry) => (entry.reply === null ? { ...entry, reply: NO_REPLY } : entry)),
         });
-        if (event.state === "open") lost = false;
-        else {
+        if (event.state !== "open") {
           // The server drops a question with its connection (D-064), so no button may offer it.
           lost = event.state !== "locked" && (lost || state.confirm !== null || hidden !== null);
           hidden = null;
@@ -127,6 +138,8 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
         break;
       case "result":
         setReply(event.id, event.result.heard ?? "", event.result.reply);
+        // An id that was not sent from here counts as the newest input.
+        if (!places.has(event.id)) give(event.id);
         // A rejected clip never reaches the pipeline, so a pending question stays.
         if (event.result.confirm || event.result.status !== "rejected") {
           // A late reply to an older input says nothing about the question the server now holds.
@@ -135,14 +148,14 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
           if (place >= newest) {
             newest = place;
             setConfirm(event.result.confirm);
-          } else if (event.result.confirm && state.entries.slice(place + 1).every((entry) => clips.has(entry.id))) {
+          } else if (event.result.confirm && since(place + 1).every((entry) => clips.has(entry.id))) {
             // Only recordings were sent since: unless one of them runs, the server holds this question.
             const { confirm } = event.result;
             hidden = { confirm, timed: Date.parse(confirm.expires_at) > Date.now(), place: place + 1 };
           }
         }
         if (clips.has(event.id) && event.result.status === "rejected") ranNothing(event.id);
-        else if (hidden && state.entries.slice(hidden.place).every((entry) => inert.has(entry.id))) showHidden();
+        else if (hidden && since(hidden.place).every((entry) => inert.has(entry.id))) showHidden();
         break;
       case "error": {
         // An unknown id is not an input sent from here: -1 leaves the hidden question alone.
@@ -171,11 +184,11 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
       const text = state.draft;
       if (!text.trim()) return;
       const id = newId();
-      if (!socket.sendText(id, text)) {
+      if (!socket.sendText(id, text, state.confirm?.id)) {
         update({ notice: NOT_SENT });
         return;
       }
-      hideConfirm();
+      hideConfirm(id);
       update({ draft: "", notice: null, entries: [...state.entries, { id, command: text, reply: null }] });
       onInput(id);
     },
@@ -187,17 +200,23 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
         update({ notice: NOT_SENT });
         return;
       }
-      hideConfirm();
+      hideConfirm(id);
       const command = answer === "yes" ? "Yes" : "No";
       update({ notice: null, entries: [...state.entries, { id, command, reply: null }] });
       onInput(id);
     },
-    /** Call when `clip.start` has been sent, so the entry takes its place in send order. */
+    /** The id of the question on the screen. */
+    shown: () => state.confirm?.id,
+    /** Call when `clip.start` has been sent, so the entry takes its place in the list. */
     startClip: (id: string) => {
-      hideConfirm();
+      hideConfirm(id);
       clips.add(id);
       update({ notice: null, entries: [...state.entries, { id, command: SPOKEN, reply: null }] });
       onInput(id);
+    },
+    /** Call when `clip.end` has been sent: the recording is the newest input from now. */
+    endClip: (id: string) => {
+      hideConfirm(id);
     },
     /** The recording was given up before `clip.end`, so the server ran nothing. */
     dropClip: (id: string, reason: string) => {

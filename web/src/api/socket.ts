@@ -120,16 +120,17 @@ export class JarvisSocket {
     this.drop();
   }
 
-  sendText(id: string, text: string): boolean {
-    return this.send({ type: "text", id, text });
+  /** `shown`: the id of the question on the screen, if any: a yes answers no other. */
+  sendText(id: string, text: string, shown?: string): boolean {
+    return this.send({ type: "text", id, text, confirm_id: shown });
   }
 
   sendConfirm(id: string, confirmId: string, answer: Answer): boolean {
     return this.send({ type: "confirm", id, confirm_id: confirmId, answer });
   }
 
-  startClip(id: string, mime: string, source: ClipSource): boolean {
-    return this.send({ type: "clip.start", id, mime, source });
+  startClip(id: string, mime: string, source: ClipSource, shown?: string): boolean {
+    return this.send({ type: "clip.start", id, mime, source, confirm_id: shown });
   }
 
   sendAudio(data: ArrayBuffer | Blob): boolean {

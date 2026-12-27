@@ -15,7 +15,7 @@ from core.app import create_app
 from core.pipeline import CommandResult, ConfirmationNotFound
 from tests.fakes.app import FakeClock, history, local_client, query, say, session_of, settings_for
 from tests.fakes.demo_skill import calls, module, with_demo
-from tests.fakes.page import PAGE, say_on_page
+from tests.fakes.page import PAGE, on_screen, say_on_page
 
 PLAN = "plan dentist on monday at 5 pm"
 PLANNED = ("plan", "dentist", date(2027, 1, 4), time(17))
@@ -51,6 +51,7 @@ def voice(
             source="voice",
             session=auth.Session(session, None) if session else session_of(client),
             link=PAGE,
+            shown=on_screen(client),
             speech_seconds=speech_seconds,
             recorded_at=recorded_at,
         )
@@ -208,7 +209,9 @@ def test_a_private_action_keeps_its_summary_and_never_caches_audio(client: TestC
     pipeline = client.app.state.pipeline  # type: ignore[attr-defined]
 
     async def yes() -> CommandResult:
-        result: CommandResult = await pipeline.run_text("yes", source="typed", session=session_of(client), link=PAGE)
+        result: CommandResult = await pipeline.run_text(
+            "yes", source="typed", session=session_of(client), link=PAGE, shown=on_screen(client)
+        )
         return result
 
     result = client.portal.call(yes)
@@ -261,8 +264,10 @@ def test_a_slow_command_does_not_cancel_the_question_of_a_newer_one(client: Test
     async def both(pipeline: Any) -> CommandResult:
         older = asyncio.create_task(pipeline.run_text("note x", source="typed", session=me, link=PAGE))
         newer = asyncio.create_task(pipeline.run_text("launch rocket", source="typed", session=me, link=PAGE))
-        await asyncio.gather(older, newer)
-        result: CommandResult = await pipeline.run_text("yes", source="typed", session=me, link=PAGE)
+        _, asked = await asyncio.gather(older, newer)
+        result: CommandResult = await pipeline.run_text(
+            "yes", source="typed", session=me, link=PAGE, shown=asked.confirm.id
+        )
         return result
 
     assert run(client, both).reply == "Launched."
@@ -311,7 +316,10 @@ def test_a_short_spoken_no_counts(client: TestClient) -> None:
 
 def test_short_reply(client: TestClient) -> None:
     def short(seconds: float) -> Any:
-        return run(client, lambda pipeline: pipeline.short_reply(seconds, session=session_of(client), link=PAGE))
+        def reply(pipeline: Any) -> Any:
+            return pipeline.short_reply(seconds, session=session_of(client), link=PAGE, shown=on_screen(client))
+
+        return run(client, reply)
 
     assert short(0.3) is None  # nothing pending
     asked = say_on_page(client, PLAN)["confirm"]["id"]

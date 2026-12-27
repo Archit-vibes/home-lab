@@ -46,9 +46,22 @@ class VoiceGateway:
         self._log = SafeLogger()
 
     async def clip(
-        self, data: bytes, mime: str, session: Session, recorded_at: datetime, *, link: Link | None = None
+        self,
+        data: bytes,
+        mime: str,
+        session: Session,
+        recorded_at: datetime,
+        *,
+        link: Link | None = None,
+        order: int | None = None,
+        shown: str | None = None,
     ) -> CommandResult:
-        """Raises `ClipError` for a clip that cannot be used at all. `link`: the connection it came on."""
+        """Raises `ClipError` for a clip that cannot be used at all. `link`: the connection it came on.
+
+        `order`, `shown`: as for `Pipeline.run_text`, both taken when the clip was given.
+        """
+        pipeline: Pipeline = self._state.pipeline
+        order = pipeline.stamp(session) if order is None else order
         models = self._state.models
         stt: SpeechToText | None = models.stt if models else None
         if stt is None:
@@ -66,9 +79,8 @@ class VoiceGateway:
             return await self._say_again()
 
         heard, accepted = await self._check_and_transcribe(stt, samples)
-        pipeline: Pipeline = self._state.pipeline
         if not accepted:
-            short = await pipeline.short_reply(seconds, session=session, link=link)
+            short = await pipeline.short_reply(seconds, session=session, link=link, order=order, shown=shown)
             return short or await pipeline.record_rejected(session)
         if isinstance(heard, ModelUnavailable):
             raise ClipError("bad_request", NOT_SET_UP) from heard
@@ -77,7 +89,14 @@ class VoiceGateway:
         if not heard:
             return await self._say_again()
         return await pipeline.run_text(
-            heard, source="voice", session=session, speech_seconds=seconds, recorded_at=recorded_at, link=link
+            heard,
+            source="voice",
+            session=session,
+            speech_seconds=seconds,
+            recorded_at=recorded_at,
+            link=link,
+            order=order,
+            shown=shown,
         )
 
     async def _check_and_transcribe(self, stt: SpeechToText, samples: Audio) -> tuple[str | BaseException, bool]:

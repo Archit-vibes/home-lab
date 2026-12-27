@@ -28,8 +28,8 @@ export type Answer = "yes" | "no";
 export type ClipSource = "phone" | "laptop";
 
 export type ClientMessage =
-  | { type: "text"; id: string; text: string }
-  | { type: "clip.start"; id: string; mime: string; source: ClipSource }
+  | { type: "text"; id: string; text: string; confirm_id?: string }
+  | { type: "clip.start"; id: string; mime: string; source: ClipSource; confirm_id?: string }
   | { type: "clip.end"; id: string }
   | { type: "clip.cancel"; id: string }
   | { type: "confirm"; id: string; confirm_id: string; answer: Answer }
