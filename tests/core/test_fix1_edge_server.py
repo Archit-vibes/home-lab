@@ -58,11 +58,20 @@ class Server:
         return connection
 
     def unfinished(self, length: int) -> socket.socket:
-        """A request that promises `length` bytes of audio and never sends the last one."""
+        """A request that promises `length` bytes of audio and never sends the last one.
+
+        It returns once the server holds room for it: "100 Continue" is sent when the body is first read (TU-04).
+        """
         connection = self.raw(
             f"POST /api/command HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {self.origin}\r\nCookie: {self.cookie}\r\n"
-            f"Content-Type: audio/webm\r\nContent-Length: {length}\r\n\r\n"
+            f"Content-Type: audio/webm\r\nContent-Length: {length}\r\nExpect: 100-continue\r\n\r\n"
         )
+        interim = b""
+        while not interim.endswith(b"\r\n\r\n"):
+            piece = connection.recv(1)
+            assert piece, interim
+            interim += piece
+        assert interim.startswith(b"HTTP/1.1 100"), interim
         connection.sendall(b"x" * (length - 1))
         return connection
 
@@ -144,13 +153,11 @@ def test_a_request_that_never_completes_its_headers_is_closed(serve: Callable[..
 
 
 def test_a_body_that_stalls_is_refused_and_its_room_freed(serve: Callable[..., Server]) -> None:
-    server = serve({"body_seconds": 1, "open_body_bytes": 70_000, "clip_bytes": 70_000, "image_bytes": 1000})
+    # The window has to outlast one request from here, which on a busy machine can take more than a second (TU-04).
+    server = serve({"body_seconds": 4, "open_body_bytes": 70_000, "clip_bytes": 70_000, "image_bytes": 1000})
     with server.unfinished(69_990) as held:
         # The room is taken: another body is turned away, but the health check, which has none, still answers.
-        codes = []
-        while 503 not in codes:  # until the server has the first request's headers
-            codes.append(server.post().status_code)
-            assert len(codes) < 200
+        assert server.post().status_code == 503
         assert server.health() == 200
         answer = read_all(held)
     assert answer.startswith(b"HTTP/1.1 400"), answer[:100]
