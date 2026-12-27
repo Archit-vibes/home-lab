@@ -2,5 +2,7 @@ name: clock
 actions:
   time:
     phrases: ["what time is it", "what time is it now", "what's the time"]
+    close_match: true
   date:
     phrases: ["what's the date", "what's today's date"]
+    close_match: true

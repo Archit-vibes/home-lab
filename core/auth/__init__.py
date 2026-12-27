@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextvars import ContextVar
 from pathlib import Path
 
 from starlette.datastructures import State
@@ -18,6 +19,7 @@ from core.models import Audio, FaceModel, ModelUnavailable, SpeakerModel, run
 __all__ = ["Session", "authenticate", "init", "load_models", "router", "touch", "verify_speaker"]
 
 _state: State | None = None
+last_score: ContextVar[float | None] = ContextVar("voice_score", default=None)  # of this task's check, for the log
 
 
 def init(state: State) -> None:
@@ -56,7 +58,9 @@ async def verify_speaker(audio: Audio) -> bool:
         return False
     found = await run("speaker", model.embed, audio)
     cutoff: float = _state.settings.config.voice_check.cutoff
-    return profiles.voice_score(found, stored) >= cutoff
+    score = profiles.voice_score(found, stored)
+    last_score.set(score)
+    return score >= cutoff
 
 
 def load_models(settings: Settings) -> tuple[SpeakerModel, FaceModel]:

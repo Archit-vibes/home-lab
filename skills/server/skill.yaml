@@ -2,3 +2,4 @@ name: server
 actions:
   status:
     phrases: ["server status", "what's the server status"]
+    close_match: true

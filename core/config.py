@@ -70,6 +70,8 @@ class MatchConfig(_Section):
     cutoff: int = Field(85, ge=0, le=100)
     margin: int = Field(5, ge=0, le=100)
     suggest_cutoff: int = Field(60, ge=0, le=100)
+    run_cutoff: int = Field(70, ge=0, le=100)  # an unclear input this close runs, if the action allows it (D-075)
+    run_lead: int = Field(10, ge=0, le=100)  # and this far ahead of every other action
 
     @model_validator(mode="after")
     def _suggest_below_cutoff(self) -> MatchConfig:

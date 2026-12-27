@@ -54,29 +54,42 @@ class FasterWhisper:
             "speech_to_text_loaded", cpu_threads=self._config.cpu_threads, beam_size=self._config.beam_size
         )
 
-    def transcribe(self, audio: Audio, hints: list[str]) -> str:
+    def transcribe(
+        self, audio: Audio, hints: list[str], commands: Sequence[str] = (), things: Sequence[str] = ()
+    ) -> str:
         self.load()
         segments, _ = self._model.transcribe(
             audio,
             language=self._config.language,
             beam_size=self._config.beam_size,
-            hotwords=self._hint(hints),
+            hotwords=self._hint(hints, commands, things),
             condition_on_previous_text=False,
             # Drops what is not speech before Whisper sees it: on noise it makes words up from the hints (R-099).
             vad_filter=True,
         )
         return "".join(segment.text for segment in segments).strip()
 
-    def _hint(self, names: list[str]) -> str | None:
-        """faster-whisper cuts a long hint off at the end, which would leave a bare list again. So the last names are
-        left out instead, as many as it takes."""
+    def _hint(self, names: list[str], commands: Sequence[str], things: Sequence[str]) -> str | None:
+        """The names, then what commands say, then the skills' own words. faster-whisper cuts a long hint off at the
+        end, so what does not fit is left out whole, from the end: cut names would leave a bare list again."""
         kept = list(dict.fromkeys(names))
-        while kept:
-            text = sentence(kept)
-            tokens = self._model.hf_tokenizer.encode(f" {text}", add_special_tokens=False).ids
-            if len(tokens) < self._model.max_length // 2:
-                if len(kept) < len(set(names)):
-                    SafeLogger().warning("speech_hint_cut", names=len(set(names)), hinted=len(kept))
-                return text
+        while kept and not self._fits(sentence(kept)):
             kept.pop()
-        return None
+        if len(kept) < len(set(names)):
+            SafeLogger().warning("speech_hint_cut", names=len(set(names)), hinted=len(kept))
+        if not kept:
+            return None
+        text = sentence(kept)
+        for label, words in (("Commands", commands), ("Devices", things)):
+            said = list(dict.fromkeys(words))
+            while said:
+                longer = f"{text} {label}: {', '.join(said)}."
+                if self._fits(longer):
+                    text = longer
+                    break
+                said.pop()
+        return text
+
+    def _fits(self, text: str) -> bool:
+        tokens = self._model.hf_tokenizer.encode(f" {text}", add_special_tokens=False).ids
+        return bool(len(tokens) < self._model.max_length // 2)

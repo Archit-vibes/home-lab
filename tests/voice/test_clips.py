@@ -54,6 +54,7 @@ def test_the_hints_are_every_name_and_mishearing(tmp_path: Path, check: Check) -
             result = speak(socket, "c1")
     assert (result["action"], result["personality"]) == ("clock.time", "friday")
     assert sorted(stt.hints) == ["Friday", "Fryday", "Jarvis", "Yuki"]
+    assert "turn on" in stt.commands and not any("{" in phrase for phrase in stt.commands)
 
 
 @pytest.mark.parametrize("said", ["what time is it", "hey Jarvis what time is it", "note buy milk"])

@@ -137,3 +137,16 @@ class Skills:
             except Exception as exc:
                 self._log.exception("fixed_lines_failed", exc, skill=name)
         return lines
+
+    async def hint_words(self) -> list[str]:
+        """Names a skill expects to hear, such as its devices', for the speech hint."""
+        words: list[str] = []
+        for name, skill in self._skills.items():
+            function = skill.functions.get("hint_words")
+            if function is None or self.missing(name):
+                continue
+            try:
+                words.extend(await function(self.context(name, await self._personalities.active())))
+            except Exception as exc:  # the clip is heard without them
+                self._log.exception("hint_words_failed", exc, skill=name)
+        return words

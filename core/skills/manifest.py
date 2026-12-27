@@ -20,6 +20,7 @@ class Action(_Strict):
     phrases: list[str] = Field(min_length=1)
     confirm: bool = False
     private: bool = False
+    close_match: bool = False  # may run on an unclear input that is close enough (D-075)
 
 
 class Event(_Strict):
