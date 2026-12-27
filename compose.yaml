@@ -10,6 +10,8 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      JARVIS_GOOGLE_BASE_URL: "" # only compose.test.yaml sets it; a line in .env has no effect (D-041)
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

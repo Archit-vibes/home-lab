@@ -1,8 +1,9 @@
-# Test services only; never part of a deployment (docs/contracts.md section 13). Used with compose.yaml:
-#   docker compose -f compose.yaml -f compose.test.yaml --profile smarthome up -d
-name: jarvis
+# Test services only; never part of a deployment (docs/contracts.md section 13). Used with compose.yaml, under its own
+# project name so that no real volume is touched:
+#   docker compose -p <name> -f compose.yaml -f compose.test.yaml --profile smarthome up -d --wait
+#   docker compose -p <name> -f compose.yaml -f compose.test.yaml run --rm jarvis python -m tests.fakes.google_signin
 
-# The same plain image and hardening for every simulator.
+# The same plain image and hardening for every WiZ simulator.
 x-simulator: &simulator
   image: python:3.13.18-slim-trixie
   profiles: [smarthome]
@@ -16,6 +17,37 @@ x-simulator: &simulator
   mem_limit: 128m
 
 services:
+  jarvis:
+    # Mock values. `environment` wins over `.env`, so a real client id and secret are never sent to the mock.
+    environment:
+      JARVIS_GOOGLE_BASE_URL: http://mock-google:8080
+      JARVIS_GOOGLE_CLIENT_ID: example-client-id
+      JARVIS_GOOGLE_CLIENT_SECRET: example-client-secret
+    volumes:
+      - jarvis-test-data:/data # never the real data volume: the mock's sign-in is written here
+      - ./tests/fakes:/app/tests/fakes:ro
+    depends_on:
+      mock-google:
+        condition: service_healthy
+
+  mock-google:
+    image: python:3.13.18-slim-trixie
+    command: ["python", "/fakes/google_server.py", "--host", "0.0.0.0", "--port", "8080", "--seed"]
+    volumes:
+      - ./tests/fakes:/fakes:ro
+    user: "10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/_mock', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+
   # Simulated WiZ devices (tests/fakes/wiz.py). Add them to Home Assistant by their container IP address.
   # Push is off by default: a real device cannot push to a container on a bridge network. WIZ_PUSH_FLAG=--push
   # turns it on. The UDP ports are for a test that changes a device behind Home Assistant's back.
@@ -29,3 +61,6 @@ services:
     command: ["python", "-I", "/sim/wiz.py", "--kind", "plug", "--mac", "a8bb50000002", "${WIZ_PUSH_FLAG:---no-push}"]
     ports:
       - "127.0.0.1:38902:38899/udp"
+
+volumes:
+  jarvis-test-data:

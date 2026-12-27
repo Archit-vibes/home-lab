@@ -1,0 +1,14 @@
+name: calendar
+requires: {env: [JARVIS_GOOGLE_CLIENT_ID, JARVIS_GOOGLE_CLIENT_SECRET]}
+actions:
+  today:
+    phrases: ["what's on my calendar today"]
+    private: true
+  tomorrow:
+    phrases: ["what's on my calendar tomorrow"]
+    private: true
+  add:
+    params: [event, day, time]
+    phrases: ["add {event} on {day} at {time}"]
+    confirm: true
+    private: true
