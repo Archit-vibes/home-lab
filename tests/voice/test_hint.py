@@ -27,9 +27,15 @@ def test_the_hint_is_a_sentence_that_ends_in_no_name(names: list[str], expected:
     assert sentence(names) == expected
 
 
-def hotwords(tmp_path: Path, whisper: type[Whisper], names: list[str]) -> str | None:
+def hotwords(
+    tmp_path: Path,
+    whisper: type[Whisper],
+    names: list[str],
+    commands: tuple[str, ...] = (),
+    things: tuple[str, ...] = (),
+) -> str | None:
     files(tmp_path)
-    FasterWhisper(tmp_path, SttConfig()).transcribe(SILENCE, names)
+    FasterWhisper(tmp_path, SttConfig()).transcribe(SILENCE, names, commands, things)
     asked: str | None = whisper.asked[-1]["hotwords"]
     return asked
 
@@ -54,3 +60,18 @@ def test_a_hint_with_no_room_at_all_is_left_out(
 ) -> None:
     monkeypatch.setattr(whisper, "max_length", 4)
     assert hotwords(tmp_path, whisper, ["Jarvis"]) is None
+
+
+def test_commands_follow_the_names_and_the_last_ones_give_way(
+    tmp_path: Path,
+    whisper: type[Whisper],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(whisper, "max_length", 20)  # room for 9 tokens: the fake counts words
+    said = ("server status", "read my notes")
+    assert hotwords(tmp_path, whisper, ["Nova"], said) == "Nova is a name. Commands: server status."
+
+
+def test_device_names_come_after_the_commands(tmp_path: Path, whisper: type[Whisper]) -> None:
+    hint = hotwords(tmp_path, whisper, ["Nova"], ("turn on",), ("desk lamp", "fan"))
+    assert hint == "Nova is a name. Commands: turn on. Devices: desk lamp, fan."

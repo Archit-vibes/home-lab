@@ -40,6 +40,11 @@ def parse(phrase: str) -> Phrase:
     return Phrase(tuple(tuple(w.norm for w in words(piece)) for piece in pieces[::2]), tuple(pieces[1::2]))
 
 
+def without_slots(phrase: str) -> str:
+    """The words of the phrase as written, without its placeholders."""
+    return " ".join(_PLACEHOLDER.sub(" ", phrase).split())
+
+
 def validate(phrase: str, params: Sequence[str], max_chars: int) -> str | None:
     """Why the phrase is refused, or None."""
     if not phrase.strip():

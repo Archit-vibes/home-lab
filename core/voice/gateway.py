@@ -99,7 +99,7 @@ class VoiceGateway:
             return await self._say_again()
 
         with self._busy():
-            heard, accepted = await self._check_and_transcribe(stt, samples)
+            heard, accepted = await self._check_and_transcribe(stt, samples, seconds)
         if not accepted:
             short = await pipeline.short_reply(seconds, session=session, link=link, order=order, shown=shown)
             return short or await pipeline.record_rejected(session)
@@ -120,12 +120,17 @@ class VoiceGateway:
             shown=shown,
         )
 
-    async def _check_and_transcribe(self, stt: SpeechToText, samples: Audio) -> tuple[str | BaseException, bool]:
+    async def _check_and_transcribe(
+        self, stt: SpeechToText, samples: Audio, seconds: float
+    ) -> tuple[str | BaseException, bool]:
         """Both at once. The words (or why there are none), and whether the voice was accepted."""
         hints = [
             name for one in self._state.personalities.all() for name in (one.name, *one.also_heard_as)
         ]  # read on the loop, used on the model's thread
+        commands = self._state.matcher.spoken_words()
+        things = await self._state.skills.hint_words()
         timings: dict[str, int] = {}
+        scores: dict[str, float] = {}  # the voice check's, when it got that far
         started = time.monotonic()
 
         def since_start() -> int:
@@ -133,7 +138,7 @@ class VoiceGateway:
 
         async def transcribe() -> str | BaseException:
             try:
-                return (await run("stt", stt.transcribe, samples, hints)).strip()
+                return (await run("stt", stt.transcribe, samples, hints, commands, things)).strip()
             except Exception as exc:  # reported only if the voice is accepted
                 return exc
             finally:
@@ -142,7 +147,10 @@ class VoiceGateway:
         async def check() -> bool:
             try:
                 async with asyncio.timeout(self._state.settings.config.voice_check.timeout_s):
-                    return await auth.verify_speaker(samples) is True
+                    accepted = await auth.verify_speaker(samples) is True
+                    if (score := auth.last_score.get()) is not None:
+                        scores["score"] = round(score, 2)
+                    return accepted
             except Exception as exc:  # a check that fails in any way runs nothing
                 self._log.exception("voice_check_failed", exc)
                 return False
@@ -150,7 +158,7 @@ class VoiceGateway:
                 timings["checked_ms"] = since_start()
 
         heard, accepted = await asyncio.gather(transcribe(), check())
-        self._log.info("clip_checked", accepted=accepted, **timings)
+        self._log.info("clip_checked", accepted=accepted, speech_s=round(seconds, 2), **scores, **timings)
         return heard, accepted
 
     async def _say_again(self) -> CommandResult:

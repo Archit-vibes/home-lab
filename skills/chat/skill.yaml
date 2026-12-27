@@ -3,4 +3,4 @@ actions:
   how_are_you:
     phrases: ["how are you", "how are you doing"]
   monologue:
-    phrases: ["tell me a monologue"]
+    phrases: ["tell me a monologue", "tell me a story", "tell me something"]

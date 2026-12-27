@@ -178,6 +178,7 @@ async def add(ctx: Context, text: str) -> str | Reply
 async def confirm_add(ctx: Context, text: str) -> str | Confirmation   # optional; default "Are you sure?"
 async def tick(ctx: Context) -> str | Reply | None                     # an event
 async def fixed_lines(ctx: Context) -> list[str]                       # optional; audio made ahead of time
+async def hint_words(ctx: Context) -> list[str]                        # optional; names to listen for, e.g. devices
 def check_config(config: Mapping[str, Any]) -> str | None              # optional, plain function; asked once at start
 ```
 
@@ -524,7 +525,7 @@ R-059 R-077 R-078 R-087 R-088 R-089 R-149 R-161 R-184 R-193
 # core/models.py, with `async def run(kind: str, fn, *args)` for the per-model executors
 Audio = np.ndarray                      # float32 mono 16 kHz
 class SpeechToText(Protocol):
-    def transcribe(self, audio: Audio, hints: list[str]) -> str            # hints: every installed name, said as a sentence (AC-17)
+    def transcribe(self, audio, hints: list[str], commands: Sequence[str] = (), things=()) -> str  # hints: every installed name, said as a sentence (AC-17); commands: the enabled phrases without {slots}, hinted after the names; things: the skills' hint_words, hinted last
 class SpeakerModel(Protocol):
     model_id: str
     def embed(self, audio: Audio) -> np.ndarray                            # L2-normalised

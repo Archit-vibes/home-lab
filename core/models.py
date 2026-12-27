@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Protocol
@@ -18,7 +18,9 @@ _executors: dict[str, ThreadPoolExecutor] = {}
 
 
 class SpeechToText(Protocol):
-    def transcribe(self, audio: Audio, hints: list[str]) -> str: ...
+    def transcribe(
+        self, audio: Audio, hints: list[str], commands: Sequence[str] = (), things: Sequence[str] = ()
+    ) -> str: ...
 
 
 class SpeakerModel(Protocol):

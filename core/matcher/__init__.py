@@ -117,6 +117,10 @@ class Matcher:
                 commands.append(_Command(row["phrase"], parsed, row["skill"], row["action"], asks))
         self._commands, self.private_first_words = commands, frozenset(private)
 
+    def spoken_words(self) -> list[str]:
+        """What the enabled commands' phrases say, for the speech hint."""
+        return list(dict.fromkeys(phrases.without_slots(c.phrase) for c in self._commands))
+
     def validate(self, phrase: str, params: Sequence[str]) -> str | None:
         """Why the phrase is refused, or None."""
         return phrases.validate(phrase, params, self._phrase_chars)

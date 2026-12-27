@@ -248,3 +248,9 @@ def test_an_answer_that_came_before_the_first_read_is_asked_for_again(home: Fake
             await client.close()
 
     assert asyncio.run(ask()) == set()
+
+
+def test_linked_device_names_are_offered_to_speech_to_text(tmp_path: Path, home: FakeHomeAssistant) -> None:
+    with linked(tmp_path, home) as client:
+        offered = client.portal.call(client.app.state.skills.hint_words)  # type: ignore[union-attr, attr-defined, call-arg]
+    assert sorted(offered) == sorted(DEVICES)

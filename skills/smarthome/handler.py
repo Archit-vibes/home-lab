@@ -86,6 +86,10 @@ async def _turn(ctx: Context, name: str, on: bool) -> str:
         await asyncio.sleep(READ_EVERY_S)
 
 
+async def hint_words(ctx: Context) -> list[str]:
+    return [device.name for device in await linked(ctx)]
+
+
 async def turn_on(ctx: Context, name: str) -> str:
     return await _turn(ctx, name, True)
 

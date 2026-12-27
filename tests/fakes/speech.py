@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 import av
@@ -54,12 +54,18 @@ class FakeStt:
         self.texts = list(texts) or [""]
         self.calls = 0
         self.hints: list[str] = []
+        self.commands: Sequence[str] = ()
+        self.things: Sequence[str] = ()
         self.started = threading.Event()
         self.error: Exception | None = None
 
-    def transcribe(self, audio: Audio, hints: list[str]) -> str:
+    def transcribe(
+        self, audio: Audio, hints: list[str], commands: Sequence[str] = (), things: Sequence[str] = ()
+    ) -> str:
         self.calls += 1
         self.hints = hints
+        self.commands = commands
+        self.things = things
         self.started.set()
         if self.error:
             raise self.error
