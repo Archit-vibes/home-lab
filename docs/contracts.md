@@ -526,8 +526,9 @@ executor per model (speech to text and the voice check can overlap). Voice score
 voice embeddings; face score is the highest cosine against any stored face; pass at the config cutoff. Profiles whose
 `model` differs from `model_id` are ignored (enrol again). Model files live in `models_dir` (a volume), fetched by
 `python -m core.voice.fetch` and `python -m core.auth.fetch` from pinned URLs and checked by SHA-256; after that, voice and unlock need no network. No audio or image is written
-to disk at any point. An image over 12 megapixels is refused from its header, before it is decoded: call `core.images.jpeg_size(bytes)` first;
-it also refuses anything that is not a JPEG.
+to disk at any point. Before a photo is decoded, call `core.images.jpeg_size(bytes)`: it walks the file's markers and refuses anything that is not
+a JPEG, over 12 megapixels, over 20 scans or 200 segments, a second frame, more than 3 colour components, and coding other than 8-bit baseline,
+extended or progressive Huffman (BS-38). Data after the first image's end (an iPhone's further pictures) is not decoded or checked.
 
 **Face models (D-051, replaces D-035):** OpenCV `FaceDetectorYN` (YuNet, MIT) finds the face and `FaceRecognizerSF`
 (SFace, Apache-2.0) aligns it and gives 128 numbers, which the adapter L2-normalises. Package
@@ -689,7 +690,7 @@ now, editor 20, history 25, devices 30, setup 60 (screens).
   While the app is not ready, `/api` answers 503 before any session check.
 - `GET /api/auth/status`: `{"unlocked":…,"methods":[…],"test_services":…,"clip_seconds":…}`. `unlocked` is about this
   request's cookie. `methods` lists what can unlock now: `pin` once a PIN is set, `face` when a face of the current
-  model is stored and the model is available. With `session.ask_face_on_reload` true the reply also has
+  model is stored and the model is available. It never waits behind a photo or a model job: a first load runs on a thread of its own. With `session.ask_face_on_reload` true the reply also has
   `"reauth_on_load": true`, and the page locks itself when it is opened.
 - `python -m core.auth.set_pin` asks twice (from stdin when it is not a terminal), refuses anything but
   `pin.min_digits` to 32 digits, creates or migrates the database, ends all sessions. No argument carries the PIN.

@@ -98,10 +98,13 @@ def _face_model(state: State) -> FaceModel | None:
     return state.models.face if state.models else None
 
 
-async def _ready(kind: str, model: object) -> None:
-    """Load a model that loads on first use, so that a missing one is known before anything is counted."""
+async def _ready(kind: str, model: object, thread: str | None = None) -> None:
+    """Load a model that loads on first use, so that a missing one is known before anything is counted.
+
+    It waits its turn on the model's own thread, unless another one is named: loading is safe on any thread.
+    """
     if load := getattr(model, "load", None):
-        await run("face" if kind == "face" else "speaker", load)
+        await run(thread or ("face" if kind == "face" else "speaker"), load)
 
 
 async def _face_of(model: FaceModel, data: bytes) -> Embedding:
@@ -123,7 +126,7 @@ async def status(request: Request) -> dict[str, Any]:
     model = _face_model(state)
     if model and await profiles.load(state.db, "face", model.model_id):
         try:
-            await _ready("face", model)
+            await _ready("face", model, "face-load")  # never behind a photo (BS-38)
             methods.append("face")
         except ModelUnavailable:
             pass
