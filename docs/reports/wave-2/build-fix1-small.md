@@ -1,7 +1,6 @@
 # Wave 2 fix round 1, piece "small" (w2f1-small), from 18f4dc4
 
 **Result:** AC-19, BL-48, TU-04 fixed. Calendar passed with a test service; no Docker or real models run.
-
 ## Changes
 - AC-19: `core/main.py` `build_app` configures logging before the models load. The set-up runs once, so no double lines.
   Test: `tests/core/test_app.py` (own process, stand-in loaders); failed without the fix.
@@ -11,7 +10,6 @@
   Tests: 3 refusals failed without the fix; 3 edge times (incl. fall back) saved once on repeat.
 - TU-04: `tests/core/test_fix1_edge_server.py`. No polling loop: the test waits for "100 Continue" (the server sends it
   once it holds the room), then one probe must get 503. `body_seconds` 1 -> 4.
-
 ## TU-04 causes, each reproduced on the old test with an induced delay ("200 polls all got 200", as seen)
 - First poll later than the 1 s window (1.2 s sleep; one `httpx` request from here already takes about 0.25 s).
 - A poll still being handled when the stalled headers arrive (50 ms sleep in middleware, headers sent late): the
