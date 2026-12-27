@@ -3,10 +3,10 @@
 Read this first after a restart.
 
 - **Wave:** 2, dashboard, voice, unlock, calendar and mail, smart devices
-- **Now:** the wave 2 build is merged (362a837), not pushed. The quality pass is running; see `reports/wave-2/quality-progress.md`. Archit is asleep and asked for work to continue all night; an hourly check in the top session resumes it after a usage limit.
-- **Open bugs:** 26 rows of `bugs.md` await retest. 8 integration tests fail on main: 7 expect the old yes rule (D-064), 1 sends no session cookie. The quality team is updating them.
+- **Now:** wave 2 fix round 1: the build orchestrator fixes the ten open bugs (D-066 to D-069). Nothing of wave 2 is pushed yet.
+- **Open bugs:** 2 high (BS-38, AC-17), 4 medium (BL-47, TF-10, TF-11, AC-18), 4 low (TF-12, BL-48, AC-19, TU-04).
 - **Waiting for Archit:** see the section below. Nothing blocks the work.
-- **Next step:** fix loop, top orchestrator check, push, tag `wave-2`, then wave 3.
+- **Next step:** retest, top orchestrator check, push, tag `wave-2`, then wave 3.
 
 ## Waiting for Archit
 
