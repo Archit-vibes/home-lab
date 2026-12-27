@@ -3,10 +3,18 @@
 Read this first after a restart.
 
 - **Wave:** 2, dashboard, voice, unlock, calendar and mail, smart devices
-- **Now:** the build orchestrator is building wave 2 with five agents; see `reports/wave-2/progress.md`. No quality agent is running. The wave 2 test plan is in `reports/wave-2/test-plan.md`.
-- **Open bugs:** TF-08 and BL-46 medium; TF-09, BS-36, BS-37 low, all sent to the wave 2 build. BS-27 is closed or not with the unlock retest. No critical or high.
-- **Waiting for Archit:** nothing blocking. Later: Google project mode (G-25), pass levels (G-20). Tell them about the WiZ firmware risk (R-125) again before they buy. The repo is public by their choice (D-001).
-- **Next step:** wave 2 quality pass and fix loop. Unlock must replace the open stub before anything is reachable from another device.
+- **Now:** the wave 2 build is merged (362a837), not pushed. The quality pass is running; see `reports/wave-2/quality-progress.md`. Archit is asleep and asked for work to continue all night; an hourly check in the top session resumes it after a usage limit.
+- **Open bugs:** 26 rows of `bugs.md` await retest. 8 integration tests fail on main: 7 expect the old yes rule (D-064), 1 sends no session cookie. The quality team is updating them.
+- **Waiting for Archit:** see the section below. Nothing blocks the work.
+- **Next step:** fix loop, top orchestrator check, push, tag `wave-2`, then wave 3.
+
+## Waiting for Archit
+
+- Google: Personal mode for the new Cloud project (G-25), the client from `google-setup.md`, and a yes before the real account is used
+- Home Assistant token and real devices. Check WiZ firmware before buying (R-125)
+- Their face and voice enrolment, recordings of "Jarvis" and "Yuki", and 3-4 other people for the tests
+- Pass levels (G-20): 9 of 10 for them, 0 of 10 for others
+- iPhone checks, and which device receives the daily backups
 
 ## Machine notes
 
