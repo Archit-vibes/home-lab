@@ -46,7 +46,11 @@ ENROL = [
     "Jarvis, do I have any unread mail",
     "Yuki, tell me a monologue",
 ]
-LATER = ["Jarvis, what is the status of the server", "Yuki, add dentist on Friday at five"]
+LATER = [
+    "Jarvis, what is the status of the server",
+    "Yuki, add dentist on Friday at five",
+    "Jarvis, add oil change on Friday at 3 pm",  # the closest "norman" came to "joe" (TF-10)
+]
 
 
 def say(voice: str, text: str) -> bytes:
