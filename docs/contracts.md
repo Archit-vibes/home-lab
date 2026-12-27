@@ -73,7 +73,7 @@ outbound_timeout_s: 10
 personalities: {default: jarvis, name_similarity: 75}
 models_dir: /models
 stt: {model: base, compute_type: int8, cpu_threads: 4, beam_size: 1, language: en}
-voice_check: {cutoff: 0.75, confirm_min_seconds: 1.0, timeout_s: 5}   # cutoffs are provisional until R-084
+voice_check: {cutoff: 0.81, confirm_min_seconds: 1.0, timeout_s: 5}   # cutoffs are provisional until R-084
 face: {cutoff: 0.363, min_photos: 5, max_photos: 10}   # SFace cosine; provisional until R-084
 voice_enrol: {min_clips: 10, max_clips: 20}
 backup: {hour: 3, keep: 14}
@@ -293,7 +293,9 @@ async def reload() -> None                    # call after writing `commands`
 The score (0-100, `rapidfuzz.fuzz.ratio`) compares a phrase's fixed words with the input words in the same places;
 placeholders take the rest. A fixed word of three letters or fewer must match exactly, and so must the only fixed word
 of a phrase with placeholders. Every fixed word of a phrase with `{text}` or `{event}` must be exact; otherwise it is
-only suggested (D-053). Input with words that no fixed word or placeholder takes is never a `Match`. All fixed
+only suggested (D-053). One exception (D-067): spoken input that is no `Match` and starts with "ad", "at" or "Ed" is
+read as "add" for actions with `confirm: true`; "at" and "Ed" not before an article, pronoun or the like.
+Input with words that no fixed word or placeholder takes is never a `Match`. All fixed
 words exact beats any fuzzy score; then more fixed words wins. `Match` needs score >= `cutoff` and, unless it is exact, a
 lead of `margin` over the best other action or arguments; otherwise `Suggestion` if >= `suggest_cutoff`, else None.
 
@@ -522,7 +524,7 @@ R-059 R-077 R-078 R-087 R-088 R-089 R-149 R-161 R-184 R-193
 # core/models.py, with `async def run(kind: str, fn, *args)` for the per-model executors
 Audio = np.ndarray                      # float32 mono 16 kHz
 class SpeechToText(Protocol):
-    def transcribe(self, audio: Audio, hints: list[str]) -> str            # hints: every installed name
+    def transcribe(self, audio: Audio, hints: list[str]) -> str            # hints: every installed name, said as a sentence (AC-17)
 class SpeakerModel(Protocol):
     model_id: str
     def embed(self, audio: Audio) -> np.ndarray                            # L2-normalised

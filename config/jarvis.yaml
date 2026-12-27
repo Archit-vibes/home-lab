@@ -11,7 +11,7 @@ outbound_timeout_s: 10
 personalities: {default: jarvis, name_similarity: 75}
 models_dir: /models
 stt: {model: base, compute_type: int8, cpu_threads: 4, beam_size: 1, language: en}
-voice_check: {cutoff: 0.75, confirm_min_seconds: 1.0, timeout_s: 5}   # cutoffs are provisional until R-084
+voice_check: {cutoff: 0.81, confirm_min_seconds: 1.0, timeout_s: 5}   # cutoffs are provisional until R-084
 face: {cutoff: 0.363, min_photos: 5, max_photos: 10}   # SFace cosine; provisional until R-084
 voice_enrol: {min_clips: 10, max_clips: 20}
 backup: {hour: 3, keep: 14}

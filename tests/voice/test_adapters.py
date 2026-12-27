@@ -24,6 +24,10 @@ SILENCE = np.zeros(16_000, dtype=np.float32)
 class Whisper:
     made: ClassVar[list[tuple[str, dict[str, Any]]]] = []
     asked: ClassVar[list[dict[str, Any]]] = []
+    max_length = 448
+    hf_tokenizer = types.SimpleNamespace(  # one token a word
+        encode=lambda text, add_special_tokens: types.SimpleNamespace(ids=text.split())
+    )
 
     def __init__(self, path: str, **kwargs: Any) -> None:
         self.made.append((path, kwargs))
@@ -59,7 +63,7 @@ def test_speech_to_text_is_loaded_and_asked_as_configured(tmp_path: Path, whispe
         )
     ]
     first, second = whisper.asked
-    assert first["beam_size"] == 1 and first["language"] == "en" and first["hotwords"] == "Jarvis, Yuki"
+    assert first["beam_size"] == 1 and first["language"] == "en" and first["hotwords"] == "Jarvis and Yuki are names."
     assert first["vad_filter"] is True
     assert second["hotwords"] is None
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -12,10 +12,47 @@ from rapidfuzz import fuzz
 from core.config import MatchConfig
 from core.db import Database
 from core.matcher import phrases, scoring
-from core.text import words
+from core.text import Word, words
 
 if TYPE_CHECKING:
     from core.skills import Skills
+
+# What speech to text writes for a command's first word, measured on synthetic voices (AC-18, D-067). Accepted for
+# spoken input only, and only for an action that asks before it does anything.
+_MISHEARD = {"ad": "add", "at": "add", "ed": "add"}
+# "at" and "Ed" also start ordinary sentences, which go on with one of these. An event's title hardly ever does.
+_ORDINARY_STARTS = frozenset({"at", "ed"})
+_ORDINARY_NEXT = frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "my",
+        "our",
+        "your",
+        "his",
+        "her",
+        "their",
+        "this",
+        "that",
+        "these",
+        "those",
+        "some",
+        "any",
+        "no",
+        "what",
+        "which",
+        "to",
+        "is",
+        "was",
+        "it",
+        "we",
+        "you",
+        "he",
+        "she",
+        "they",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -47,6 +84,7 @@ class _Command:
     parsed: phrases.Phrase
     skill: str
     action: str
+    asks: bool  # for a yes or no, before anything is done
 
 
 class Matcher:
@@ -75,7 +113,8 @@ class Matcher:
             if declared and declared.private:
                 private.update(parsed.fixed[0][:1])
             if row["enabled"]:
-                commands.append(_Command(row["phrase"], parsed, row["skill"], row["action"]))
+                asks = bool(declared and declared.confirm)
+                commands.append(_Command(row["phrase"], parsed, row["skill"], row["action"], asks))
         self._commands, self.private_first_words = commands, frozenset(private)
 
     def validate(self, phrase: str, params: Sequence[str]) -> str | None:
@@ -108,8 +147,26 @@ class Matcher:
         said = words(text)
         if not said:
             return None
+        found = self._best(self._commands, said, text, now)
+        if spoken and not isinstance(found, Match | BadArgs):  # the words as heard come first
+            return self._misheard(said, text, now) or found
+        return found
+
+    def _misheard(self, said: list[Word], text: str, now: datetime) -> Match | BadArgs | None:
+        """The command that asks first and starts with the word speech to text is known to lose."""
+        first = said[0].norm
+        meant = _MISHEARD.get(first)
+        if meant is None or (first in _ORDINARY_STARTS and len(said) > 1 and said[1].norm in _ORDINARY_NEXT):
+            return None
+        asking = [c for c in self._commands if c.asks and c.parsed.fixed[0][:1] == (meant,)]
+        found = self._best(asking, [replace(said[0], norm=meant), *said[1:]], text, now)
+        return found if isinstance(found, Match | BadArgs) else None
+
+    def _best(
+        self, commands: list[_Command], said: list[Word], text: str, now: datetime
+    ) -> Match | Suggestion | BadArgs | None:
         ranked = sorted(
-            ((scoring.best(c.parsed, said, text, now), c) for c in self._commands),
+            ((scoring.best(c.parsed, said, text, now), c) for c in commands),
             key=lambda pair: (
                 pair[0].eligible,
                 pair[0].exact,

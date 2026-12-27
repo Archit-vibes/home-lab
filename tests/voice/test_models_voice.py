@@ -20,8 +20,11 @@ from core import auth
 from core.config import load_settings
 from core.models import Audio, Models, ModelUnavailable, SpeechToText, Synthesiser
 from core.pipeline import TOO_SHORT
+from core.text import normalize
 from core.voice import load_models
 from core.voice.synth import DEFAULT_VOICE
+from tests.auth.test_models_voice import CLIP as SAID
+from tests.auth.test_models_voice import say as auth_say
 from tests.fakes.app import query, running
 from tests.fakes.demo_skill import calls, with_demo
 from tests.fakes.speech import MIMES, RATE, encode
@@ -66,6 +69,11 @@ def synthetic(speech: Loaded, text: str, mime: str) -> bytes:
         samples = np.frombuffer(heard.readframes(heard.getnframes()), dtype="<i2").astype(np.float32) / 32768
     at = np.arange(int(len(samples) * RATE / rate)) * rate / RATE
     return encode(np.interp(at, np.arange(len(samples)), samples).astype(np.float32), mime)
+
+
+def say(speech: Loaded, voice: str, text: str) -> bytes:
+    """SYNTHETIC speech by one of the test voices; "amy" is the one the app ships."""
+    return synthetic(speech, text, SAID) if voice == "amy" else auth_say(voice, text)
 
 
 def run(socket: Any, id: str, speech: Loaded, text: str, mime: str) -> dict[str, Any]:
@@ -130,3 +138,21 @@ def test_noise_runs_nothing(client: TestClient, seconds: float) -> None:
 def test_silence_asks_again(client: TestClient) -> None:
     with connect(client) as socket:
         assert speak(socket, "c1", encode(np.zeros(RATE, dtype=np.float32), "audio/mp4"))["status"] == "rejected"
+
+
+@pytest.mark.parametrize("voice", ["amy", "joe", "norman"])
+def test_the_last_name_hinted_is_heard_at_the_start(speech: Loaded, voice: str) -> None:
+    """AC-17: after the bare list "Jarvis, Yuki", "Yuki" was mostly left out. New names count as much as ours."""
+    for names in (["Jarvis", "Yuki"], ["Jarvis", "Yuki", "Friday"]):
+        for text in ("what time is it?", "note buy more coffee."):
+            sound = say(speech, voice, f"{names[-1]}, {text}")
+            heard = speech[0].transcribe(core_audio.decode(sound, SAID), names)
+            print(f"\nsynthetic {voice}, hinting {names}: heard {heard!r}")
+            assert normalize(heard).split()[0] == names[-1].lower(), heard
+
+
+@pytest.mark.parametrize("seconds", [0.2, 2.0, 8.0])
+def test_the_hint_puts_no_words_into_silence_or_noise(speech: Loaded, seconds: float) -> None:
+    noise = np.random.default_rng(1).normal(0, 0.05, int(16_000 * seconds)).astype(np.float32)
+    for sound in (np.zeros_like(noise), noise):
+        assert speech[0].transcribe(sound, ["Jarvis", "Yuki"]) == ""

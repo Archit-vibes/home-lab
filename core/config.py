@@ -96,7 +96,7 @@ class SttConfig(_Section):
 
 
 class VoiceCheckConfig(_Section):
-    cutoff: float = Field(0.75, gt=0, le=1)
+    cutoff: float = Field(0.81, gt=0, le=1)
     confirm_min_seconds: PositiveFloat = 1.0
     timeout_s: PositiveFloat = 5
 
