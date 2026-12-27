@@ -19,8 +19,9 @@ from core.app import create_app
 from core.auth import pin, profiles
 from core.auth.models import SFace
 from core.config import Config
+from core.images import ImageError
 from core.models import FaceError, Models
-from tests.auth import downloads
+from tests.auth import downloads, jpegs
 from tests.auth.conftest import auth_settings
 from tests.auth.helpers import code, enrol_face, face_try, pin_try, start
 from tests.fakes.app import PIN, local_client, query
@@ -102,3 +103,16 @@ def test_no_face_and_two_faces_are_refused(model: SFace, client: TestClient) -> 
     for image in (jpeg(noise), jpeg(both)):
         headers = {"Content-Type": "image/jpeg", "X-Source": "laptop"}
         assert client.post(f"/api/enroll/{id}/sample", content=image, headers=headers).status_code == 400
+
+
+def test_a_progressive_photo_with_phone_metadata_is_read_and_a_many_scan_one_is_not(model: SFace) -> None:
+    """BS-38."""
+    plain = picture(photo(downloads.SAME_1, "same-1"))
+    done, data = cv2.imencode(".jpg", plain, [cv2.IMWRITE_JPEG_PROGRESSIVE, 1])
+    assert done
+    phone = jpegs.phone_like(64, 48)  # only its metadata is borrowed
+    last = b"made for a test"
+    metadata = phone[2 : phone.index(last) + len(last)]
+    assert model.embed(b"\xff\xd8" + metadata + data.tobytes()[2:]).shape == (128,)
+    with pytest.raises(ImageError):
+        model.embed(jpegs.many_scans(75_000))
