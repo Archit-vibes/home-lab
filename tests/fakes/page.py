@@ -30,6 +30,6 @@ def say_on_page(client: TestClient, text: str) -> dict[str, Any]:
         return body
 
     assert client.portal is not None
-    body = client.portal.call(run)
+    body: dict[str, Any] = client.portal.call(run)
     _on_screen[client] = body["confirm"] and body["confirm"]["id"]
     return body

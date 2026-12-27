@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from tests.fakes.app import ORIGIN
 from tests.fakes.speech import recording
 
-
 _on_screen: WeakKeyDictionary[Any, str | None] = WeakKeyDictionary()
 
 

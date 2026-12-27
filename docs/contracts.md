@@ -309,11 +309,16 @@ No am or pm asks for it; `next friday` is refused with a question (D-055); an im
 ```python
 async def run_text(text: str, *, source: Literal["typed","voice"], session: Session,
                    speech_seconds: float | None = None, recorded_at: datetime | None = None,
-                   link: Link | None = None) -> CommandResult
+                   link: Link | None = None, order: int | None = None, shown: str | None = None) -> CommandResult
+def stamp(session: Session) -> int   # the place of an input given now (D-068); taking it changes nothing
+# order: from stamp(), taken when the input was given (None: now). shown: the question the page showed (D-069).
 # speech_seconds: duration of detected speech, without silence. recorded_at: when recording began (clip.start).
-async def short_reply(speech_seconds: float, *, session: Session, link: Link | None = None) -> CommandResult | None
-# The tap-or-say-more reply while a question of this connection is pending and the speech is too short, else None.
-async def answer(confirm_id: str, yes: bool, *, session: Session) -> CommandResult    # the Yes and No buttons
+async def short_reply(speech_seconds: float, *, session: Session, link: Link | None = None,
+                      order: int | None = None, shown: str | None = None) -> CommandResult | None
+# The tap-or-say-more reply while the pending question is the one this connection's page shows, is not newer than the
+# clip and the speech is too short, else None.
+async def answer(confirm_id: str, yes: bool, *, session: Session, order: int | None = None) -> CommandResult    # the Yes and No buttons
+async def refuse(session: Session, *, order: int | None = None) -> None    # a refused text or tap
 async def disconnected(link: Link) -> None    # its question can no longer be answered; `Link()` is one socket
 async def record_rejected(session: Session) -> CommandResult    # history: heard_text NULL, result "rejected" (D-007)
 
@@ -331,15 +336,20 @@ and does not change the result. A lone surrogate in a reply is replaced before i
 `confirm.expires_seconds`. A question belongs to the connection (`/api/ws` socket) it was asked on (D-064): when that
 connection drops it is cancelled, also while it is still being made. Input `yes` or `no` (name optional), typed or
 spoken, answers it only on that same connection; anywhere else, and always over `/api/command`, it runs nothing, drops
-the question and says so. Over plain HTTP only `/api/confirm`, which names the id, answers (also a question asked over
+the question and says so. A typed or spoken `yes` also has to name the pending question as the one on the page's
+screen (`shown`, D-069); without the right id it runs nothing, drops the question and says so. `no` needs no id. Over plain HTTP only `/api/confirm`, which names the id, answers (also a question asked over
 `/api/command`, which has no connection). Any other input, with or without a name, cancels it and is handled normally. A newer input also voids a question that an older, slower command has yet to ask.
+Inputs are ordered by when they were given, a clip at `clip.end`, not by when they are transcribed (D-068). An input
+never cancels, replaces or answers a question asked by one given after it: an older clip's `yes` or `no` runs nothing
+(it says it was not asked yet), and its own question answers "Cancelled". A clip that is rejected or empty still changes
+nothing.
 A typed input or a tap that the server refuses (too long or large, unreadable, busy) does both too, so nothing the person
 believes cancelled can run; a clip that is refused or rejected does neither (TF-04, BL-45).
 "Yes" removes the pending question before the action runs, so it runs once. On yes the day and time as matched are checked
 again; a past one is refused (status `error`) and nothing runs. A spoken `yes` counts only for a question
-created before `recorded_at`. A spoken `yes` with `speech_seconds` under `voice_check.confirm_min_seconds` saves nothing,
+created before `recorded_at`; for a later one the question stays and is said again in the reply. A spoken `yes` with `speech_seconds` under `voice_check.confirm_min_seconds` saves nothing,
 keeps the question and asks for a tap or a longer answer (D-008); while a question is pending, a too-short clip gets that
-reply whatever the voice check says (`short_reply`). With nothing pending, `yes` says there is nothing to confirm.
+reply whatever the voice check says (`short_reply`), if the page was showing the question. With nothing pending, `yes` says there is nothing to confirm.
 
 ## 7. HTTP API
 R-068 R-069 R-074 R-075 R-079 R-108 R-109 R-132 R-170 R-191 R-192 R-194
@@ -449,8 +459,8 @@ audio is binary. `id` is chosen by the client (at most 64 characters) and echoed
 
 | Client sends | |
 | --- | --- |
-| `{"type":"text","id":"c1","text":"…"}` | typed command |
-| `{"type":"clip.start","id":"c2","mime":"audio/mp4","source":"phone"}`, binary frames, `{"type":"clip.end","id":"c2"}` | spoken command; `mime` is `audio/webm` or `audio/mp4`, codec suffix allowed. One clip at a time |
+| `{"type":"text","id":"c1","text":"…","confirm_id":"…"}` | typed command. `confirm_id`: the question on the screen, left out if none (D-069) |
+| `{"type":"clip.start","id":"c2","mime":"audio/mp4","source":"phone"}`, binary frames, `{"type":"clip.end","id":"c2"}` | spoken command; `mime` is `audio/webm` or `audio/mp4`, codec suffix allowed. One clip at a time. `clip.start` may carry `confirm_id`: the question on the screen when recording began |
 | `{"type":"clip.cancel","id":"c2"}` | drop it |
 | `{"type":"confirm","id":"c3","confirm_id":"…","answer":"no"}` | a tap on Yes or No |
 | `{"type":"ping"}` | every 25 s |
@@ -473,7 +483,11 @@ server is not working) that it can't reach Jarvis.
 For the wave 2 voice agent: the page must add a clip's entry, in send order, when it sends `clip.start`. A result for an
 id it does not know counts as the newest input, so a late older clip could clear a newer question.
 
-The page hides Yes and No when it sends an input. When the connection is lost it removes them, and once connected again
+The page hides Yes and No when it sends an input. It names the question it was showing: with a typed input, when it is
+sent; with a clip, at `clip.start`, because that is what the speaker saw (the buttons are hidden while recording, and a
+spoken `yes` already counts only for a question older than the recording). A clip takes its place among the inputs at
+`clip.end`, after anything typed while it was recording (D-068). While the socket is not open the page says what the
+connection is doing, whatever else it had to say; "ask again" returns after reconnecting, until the next input. When the connection is lost it removes them, and once connected again
 says the question was dropped and to ask again (D-064): the server cancelled it with the connection.
 
 The page derives its states: listening while recording, thinking from `clip.end` to `result`, speaking while audio plays.
@@ -487,7 +501,8 @@ def load_models(settings) -> tuple[SpeechToText, Mapping[str, Synthesiser]]   # 
 def create_gateway(state) -> VoiceGateway     # state is app.state
 class ClipError(Exception): code: str         # "bad_request" | "too_large"
 class VoiceGateway:
-    async def clip(self, data: bytes, mime: str, session: Session, recorded_at: datetime, *, link: Link | None = None) -> CommandResult
+    async def clip(self, data: bytes, mime: str, session: Session, recorded_at: datetime, *, link: Link | None = None,
+                   order: int | None = None, shown: str | None = None) -> CommandResult
     async def speak(self, result: CommandResult, send: SendAudio) -> None
 SendAudio = Callable[[int, bool, bytes], Awaitable[None]]     # seq, filler, wav
 ```

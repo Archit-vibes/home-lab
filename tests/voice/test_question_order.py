@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from core.pipeline import CANCELLED, NOT_ASKED_YET, NOT_SHOWN, NOTHING_TO_CONFIRM, REJECTED
+from core.pipeline import CANCELLED, NOT_ASKED_YET, NOT_SHOWN, NOTHING_TO_CONFIRM, REJECTED, Pipeline
 from tests.fakes.app import session_of
 from tests.fakes.demo_skill import calls
 from tests.fakes.speech import recording
@@ -96,6 +96,7 @@ def test_an_older_spoken_answer_does_not_answer_a_newer_question(app: App, word:
 
 
 def test_a_late_clip_of_a_dropped_socket_leaves_the_question_of_the_new_one(app: App) -> None:
+    pipeline: Pipeline = app.client.app.state.pipeline  # type: ignore[attr-defined]
     with slow_check(app) as release:
         with connect(app.client) as old:
             give(app, old, "c1", "no")
@@ -104,7 +105,8 @@ def test_a_late_clip_of_a_dropped_socket_leaves_the_question_of_the_new_one(app:
         with connect(app.client) as new:
             typed(new, "c2", ASK)
             release.set()
-            app.client.portal.call(app.client.app.state.pipeline.close)  # type: ignore[union-attr, attr-defined]
+            assert app.client.portal
+            app.client.portal.call(pipeline.close)
             assert typed(new, "c3", "yes")["reply"] == "Launched."
 
 

@@ -61,9 +61,7 @@ class Asker:
         return found
 
     def short(self, seconds: float, link: Link | None) -> CommandResult | None:
-        run = partial(
-            self.pipeline.short_reply, seconds, session=self.session, link=link, shown=self.shown.get(link)
-        )
+        run = partial(self.pipeline.short_reply, seconds, session=self.session, link=link, shown=self.shown.get(link))
         found: CommandResult | None = self._call(run)
         return found
 
