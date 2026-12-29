@@ -3,14 +3,13 @@
 Read this first after a restart.
 
 - **Wave:** 4, deployment and final checks
-- **Now:** paused by Archit on 2026-12-27; nothing is running in the background. On the laptop: the real Jarvis (compose project `jarvis`, http://127.0.0.1:8000, their voice set-up copied in) and the demo (`jarvis-demo`, http://127.0.0.1:8151).
+- **Now:** the real Jarvis (compose project `jarvis`, http://127.0.0.1:8000) is connected to Archit's personal Google account in Personal mode. Archit reports that reading the calendar and unread mail both work (2026-12-29).
 - **Open bugs:** no critical, high or medium. Low ones are in `bugs.md`. The voice check sometimes refuses the enrolled (synthetic) voice; set the cutoff with Archit's real voice.
 - **Waiting for Archit:** see the section below. Nothing blocks the work.
-- **Next step:** Archit sets the PIN and connects their personal Google account (`google-setup.md`), then checks calendar and mail. After that: face, clicking through the screens, the extras they choose (briefing and reminders suggested), a batch of everyday wordings last, for example "how's the server doing", "any new mail", "what do I have today". The ProBook comes only when all of that works on the laptop.
+- **Next step:** Archit tries adding a real event, face unlock and the screens, and picks the extras (briefing first is suggested). Everyday wordings come last, for example "how's the server doing", "any new mail", "what do I have today". The ProBook comes only when all of that works on the laptop.
 
 ## Waiting for Archit
 
-- Google: Personal mode for the new Cloud project (G-25), the client from `google-setup.md`, and a yes before the real account is used
 - Home Assistant token and real devices. Check WiZ firmware before buying (R-125)
 - Their face and voice enrolment, recordings of "Jarvis" and "Yuki", and 3-4 other people for the tests
 - Pass levels (G-20): 9 of 10 for them, 0 of 10 for others

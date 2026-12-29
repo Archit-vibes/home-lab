@@ -1,7 +1,7 @@
 # Connecting Jarvis to your Google Calendar and Gmail
 
-Google pages checked: **27 December 2026**. These steps were written from those pages and tried against a mock
-Google only. **Nobody has run them against a real Google account.** Button names in Google's console change; if a step
+Google pages checked: **27 December 2026**. Archit followed these steps with a real account on 29 December
+2026: signing in, reading the calendar and reading unread mail worked. Adding an event has only been tried on a mock. Button names in Google's console change; if a step
 does not match, the linked page is the authority. It takes about ten minutes and costs nothing.
 
 ## What you are agreeing to
@@ -119,5 +119,5 @@ checked 27 December 2026). Jarvis sends:
 - `GET /gmail/v1/users/me/messages?labelIds=INBOX&labelIds=UNREAD&maxResults=5`
 - `GET /gmail/v1/users/me/messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`
 
-Google lists `gmail.metadata` as a restricted scope. No page says Personal mode excludes it; this has not been tried
-with a real account.
+Google lists `gmail.metadata` as a restricted scope. It works in Personal mode (Archit, real account, 29 December
+2026).
