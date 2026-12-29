@@ -85,7 +85,10 @@ def test_each_is_answered_in_their_own_voice_with_a_filler_before_a_live_line(ap
     before = len(list(app.cache.glob("*.wav")))
     with connect(app.client) as socket:
         reply, frames = spoken(socket, "c1", "Yuki, what time is it")
-        assert frames == [(True, b"RIFF" + FILLER.encode()), (False, b"RIFF" + reply.encode())]
+        site: Any = app.client.app
+        fillers = site.state.personalities.get("yuki").filler  # any of hers
+        assert frames[0] in [(True, b"RIFF" + line.encode()) for line in fillers]
+        assert frames[1:] == [(False, b"RIFF" + reply.encode())]
         assert said(app.kokoro) == [reply] and not app.piper.said
         reply, frames = spoken(socket, "c2", "Jarvis, what time is it")
         assert frames == [(False, b"RIFF" + reply.encode())]
