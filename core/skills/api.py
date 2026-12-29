@@ -11,9 +11,17 @@ from fastapi import Request
 from core.context import Context
 from core.errors import ApiError
 
-__all__ = ["PRIVATE", "ApiError", "Confirmation", "Notice", "Reply", "SkillError", "skill_context"]
+__all__ = ["PRIVATE", "ApiError", "Confirmation", "Notice", "PageLink", "Reply", "SkillError", "skill_context"]
 
 PRIVATE = "(private)"  # what history keeps of a private reply that gives no summary
+
+
+@dataclass(frozen=True)
+class PageLink:
+    """A web page for the device that asked: it tries to open it, and shows a button for it."""
+
+    url: str  # https only
+    label: str
 
 
 @dataclass(frozen=True)
@@ -21,6 +29,7 @@ class Reply:
     text: str
     summary: str | None = None  # what history keeps for a private action
     fixed: bool = False  # a set line: its audio may be cached on disk
+    link: PageLink | None = None
 
 
 @dataclass(frozen=True)

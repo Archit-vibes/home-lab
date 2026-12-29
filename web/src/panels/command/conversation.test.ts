@@ -39,6 +39,21 @@ describe("conversation", () => {
     expect(conversation.get().entries).toMatchObject([{ command: "note abc", reply: "Noted." }]);
   });
 
+  it("opens the page a reply brings once, and keeps its button", () => {
+    const fake = fakeConnection();
+    const openPage = vi.fn();
+    const conversation = createConversation(fake.socket, undefined, openPage);
+    fake.socket.connect();
+    fake.last().open();
+    const link = { url: "https://open.spotify.com/search/Yellow", label: "Open in Spotify" };
+    fake.last().receive(result("c1", { reply: "Here's Yellow on Spotify.", link }));
+    fake.last().receive(result("c2"));
+    expect(openPage.mock.calls).toEqual([[link.url]]);
+    expect(conversation.get().entries).toMatchObject([{ link }, { reply: "Noted." }]);
+    fake.last().receive(result("c3", { link: { url: "javascript:alert(1)", label: "x" } }));
+    expect(openPage).toHaveBeenCalledTimes(1);
+  });
+
   it("sends nothing for blank text", () => {
     const { type, sent } = setup();
     type("   ");

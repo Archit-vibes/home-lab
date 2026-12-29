@@ -102,3 +102,9 @@ section a {
   align-items: center;
   min-height: 2.75rem;
 }
+
+a.open {
+  padding: 0 1rem;
+  border: 1px solid;
+  border-radius: 0.25rem;
+}

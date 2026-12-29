@@ -36,6 +36,11 @@ export function CommandView({ state, onDraft, onSubmit, onAnswer }: CommandViewP
             <li key={entry.id} ref={entry.reply === null ? toEnd : undefined}>
               {entry.command && <p className="said">{entry.command}</p>}
               <p>{entry.reply ?? "..."}</p>
+              {entry.link && (
+                <a className="open" href={entry.link.url} target="_blank" rel="noopener noreferrer">
+                  {entry.link.label}
+                </a>
+              )}
             </li>
           ))}
         </ol>

@@ -167,6 +167,7 @@ class Reply:
     text: str
     summary: str | None = None    # what history keeps for a private action
     fixed: bool = False           # a set line: its audio may be cached on disk
+    link: PageLink | None = None  # PageLink(url, label): an https page for the device that asked
 @dataclass(frozen=True)
 class Confirmation:
     question: str
@@ -425,7 +426,8 @@ GETs, pings and rejected clips never do (D-010). The session lives across reload
 ```
 
 `status`: `ok`, `error`, `confirm`, `suggestion`, `unknown`, `cancelled`, `rejected`. `confirm` is
-`{"id": "…", "expires_at": "…Z"}`. History records each with the same status.
+`{"id": "…", "expires_at": "…Z"}`. History records each with the same status. A reply with a page also has
+`"link": {"url": "https://…", "label": "…"}`: the page tries to open it once and shows a button for it.
 
 | Route (S = session) | Request | 200 response |
 | --- | --- | --- |

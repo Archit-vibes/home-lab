@@ -1,7 +1,7 @@
 // The state of the command panel. It lives outside the component, so replies and the typed text
 // stay while another screen is shown.
 import { newId, type ConnectionState, type JarvisSocket, type SocketEvent } from "../../api/socket";
-import type { Answer, PendingConfirm } from "../../api/types";
+import type { Answer, PageLink, PendingConfirm } from "../../api/types";
 
 export const NO_REPLY = "The connection was lost before a reply. This may or may not have run.";
 export const NOT_SENT = "Not sent: there is no connection. Try again when it is back.";
@@ -14,6 +14,7 @@ export interface Entry {
   command: string;
   /** Null while waiting. */
   reply: string | null;
+  link?: PageLink;
 }
 
 export interface ConversationState {
@@ -26,8 +27,12 @@ export interface ConversationState {
 
 export type ConversationSocket = Pick<JarvisSocket, "state" | "subscribe" | "sendText" | "sendConfirm">;
 
-/** `onInput` is told the id of every input sent. */
-export function createConversation(socket: ConversationSocket, onInput: (id: string) => void = () => undefined) {
+/** `onInput` is told the id of every input sent, `openPage` the page a reply has just brought. */
+export function createConversation(
+  socket: ConversationSocket,
+  onInput: (id: string) => void = () => undefined,
+  openPage: (url: string) => void = () => undefined,
+) {
   let state: ConversationState = { entries: [], draft: "", confirm: null, connection: socket.state, notice: null };
   let expiry: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
@@ -113,16 +118,16 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
     if (hidden && since(hidden.place).every((entry) => inert.has(entry.id))) showHidden();
   };
 
-  const setReply = (id: string, command: string, reply: string) => {
+  const setReply = (id: string, command: string, reply: string, link?: PageLink) => {
     const known = state.entries.some((entry) => entry.id === id);
     update({
       entries: known
         ? state.entries.map((entry) =>
             entry.id === id
-              ? { ...entry, command: entry.command === SPOKEN && command ? command : entry.command, reply }
+              ? { ...entry, command: entry.command === SPOKEN && command ? command : entry.command, reply, link }
               : entry,
           )
-        : [...state.entries, { id, command, reply }],
+        : [...state.entries, { id, command, reply, link }],
     });
   };
 
@@ -148,7 +153,8 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
         }
         break;
       case "result":
-        setReply(event.id, event.result.heard ?? "", event.result.reply);
+        setReply(event.id, event.result.heard ?? "", event.result.reply, event.result.link);
+        if (event.result.link) openPage(event.result.link.url);
         if (event.result.confirm) askers.set(event.result.confirm.id, event.id);
         // An id that was not sent from here counts as the newest input.
         if (!places.has(event.id)) give(event.id);

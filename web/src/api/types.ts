@@ -5,6 +5,11 @@ export interface PendingConfirm {
   expires_at: string;
 }
 
+export interface PageLink {
+  url: string;
+  label: string;
+}
+
 export type CommandStatus = "ok" | "error" | "confirm" | "suggestion" | "unknown" | "cancelled" | "rejected";
 
 export interface CommandResult {
@@ -15,6 +20,8 @@ export interface CommandResult {
   heard: string | null;
   suggestion: string | null;
   confirm: PendingConfirm | null;
+  /** A web page to open on this device. */
+  link?: PageLink;
 }
 
 export interface AuthStatus {

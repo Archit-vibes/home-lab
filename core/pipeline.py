@@ -20,7 +20,7 @@ from core.matcher import BadArgs, Match, Matcher, Suggestion
 from core.matcher.daytime import PASSED, passed
 from core.personalities import Personalities, Personality
 from core.skills import Skills
-from core.skills.api import PRIVATE, Reply, SkillError
+from core.skills.api import PRIVATE, PageLink, Reply, SkillError
 from core.text import encodable, normalize, words
 
 NOT_UNDERSTOOD = "Sorry, I didn't understand that."
@@ -77,9 +77,11 @@ class CommandResult:
     confirm: PendingConfirm | None = None
     fixed: bool = False  # audio may be cached; always False for a private action
     touches: bool = True  # False: not proof that the user is there, so the session is not extended (not sent)
+    page: PageLink | None = None  # sent as `link`, only when there is one
 
     def to_json(self) -> dict[str, Any]:
         confirm = self.confirm and {"id": self.confirm.id, "expires_at": iso_utc(self.confirm.expires_at)}
+        link = {"link": {"url": self.page.url, "label": self.page.label}} if self.page else {}
         return {
             "status": self.status,
             "reply": self.reply,
@@ -88,6 +90,7 @@ class CommandResult:
             "heard": self.heard,
             "suggestion": self.suggestion,
             "confirm": confirm,
+            **link,
         }
 
 
@@ -488,4 +491,5 @@ class Pipeline:
             suggestion=suggestion,
             confirm=confirm,
             fixed=reply.fixed and not private,
+            page=reply.link,
         )

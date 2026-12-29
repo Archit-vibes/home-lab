@@ -66,6 +66,11 @@ export function parseMessage(text: string): ServerMessage | null {
       isNullableString(value.action) &&
       isNullableString(value.heard) &&
       isNullableString(value.suggestion) &&
+      (value.link === undefined ||
+        (isObject(value.link) &&
+          isString(value.link.url) &&
+          value.link.url.startsWith("https://") &&
+          isString(value.link.label))) &&
       (value.confirm === null ||
         (isObject(value.confirm) && isString(value.confirm.id) && isString(value.confirm.expires_at)))) ||
     (type === "audio" && Number.isInteger(value.seq) && typeof value.filler === "boolean" && isString(value.mime)) ||
