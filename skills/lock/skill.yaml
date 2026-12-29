@@ -1,0 +1,4 @@
+name: lock
+actions:
+  lock: # the server ends the session after the reply (core/pipeline.py, LOCK_ACTION)
+    phrases: ["lock", "lock yourself", "lock jarvis"]

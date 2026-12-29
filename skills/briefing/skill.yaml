@@ -1,0 +1,5 @@
+name: briefing
+actions:
+  give:
+    phrases: ["give me my briefing", "morning briefing"]
+    private: true

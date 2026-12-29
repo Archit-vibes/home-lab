@@ -44,6 +44,7 @@ SET_LINES = (
     PASSED,
 )
 
+LOCK_ACTION = "lock.lock"  # the caller ends the session once this has run
 Source = Literal["typed", "voice"]
 _Result = TypeVar("_Result")
 
@@ -88,6 +89,10 @@ class CommandResult:
             "suggestion": self.suggestion,
             "confirm": confirm,
         }
+
+
+def locks(result: CommandResult) -> bool:
+    return result.action == LOCK_ACTION and result.status == "ok"
 
 
 class ConfirmationNotFound(Exception):
@@ -318,7 +323,7 @@ class Pipeline:
             if pending and refusal == NOT_ASKED_YET and shown != pending.confirm.id:
                 refusal = f"{refusal} {pending.question}"  # the buttons come back, so the question is said with them
             return await self._answer(turn, pending, word == "yes", refusal)
-        if source == "voice" and not named:
+        if source == "voice" and not named and word != "lock jarvis":  # it ends with the name
             reply = Reply(name_first(turn.personality.name), fixed=True)
             return await self._finish(turn, "unknown", reply, unheard=self._starts_private(rest))
         if named and not rest:

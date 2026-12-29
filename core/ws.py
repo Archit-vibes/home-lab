@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
@@ -12,13 +13,15 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from core import audio, auth, voice
+from core.auth import sessions
 from core.context import SafeLogger
 from core.middleware import COOKIE
-from core.pipeline import CommandResult, ConfirmationNotFound, Link
+from core.pipeline import CommandResult, ConfirmationNotFound, Link, locks
 
 router = APIRouter()
 MAX_ID = 64
 MAX_FRAME_BYTES = 1_048_576  # the server's `--ws-max-size`: a larger message closes the socket (1009)
+FAREWELL_SECONDS = 5  # how long saying "Locked." may put off the lock
 # Held here so a command keeps running after its connection is gone.
 _running: set[asyncio.Task[None]] = set()
 
@@ -321,7 +324,21 @@ class _Connection:
             await self._error(id, "Something went wrong.")
             return
         await self._send({"type": "result", "id": id, **result.to_json()})
-        await self._speak(id, result)
+        if locks(result):
+            await self._lock_after(id, result)
+        else:
+            await self._speak(id, result)
+
+    async def _lock_after(self, id: str, result: CommandResult) -> None:
+        """Say so while the session still lets something be sent, then end it."""
+        try:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._speak(id, result), FAREWELL_SECONDS)
+        finally:
+            await sessions.end(self._state.db, self._session.id)
+            self._state.enrolments.pop(self._session.id, None)
+            async with self._sending:
+                await self._lock()
 
     async def _speak(self, id: str, result: CommandResult) -> None:
         sent = 0

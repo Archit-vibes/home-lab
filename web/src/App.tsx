@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { authStatus } from "./api/client";
 import { lock } from "./api/lock";
+import { lockNow } from "./screens/unlock/api";
 import { panels, screens, type PanelDef, type ScreenDef } from "./registry";
 
 /** The screen shown while locked; it is not in the menu. Wave 2 adds it. */
@@ -14,6 +15,8 @@ export interface AppViewProps {
   locked?: boolean;
   /** True when the server talks to a test service in place of the real one. */
   testServices?: boolean;
+  /** Shown as a Lock button on every unlocked screen. */
+  onLock?: () => void;
 }
 
 export function AppView({
@@ -22,6 +25,7 @@ export function AppView({
   current = "",
   locked = false,
   testServices = false,
+  onLock,
 }: AppViewProps) {
   const warning = testServices && <p role="alert">Test service: the Google account here is not a real one.</p>;
   if (locked) {
@@ -39,6 +43,11 @@ export function AppView({
   return (
     <main>
       <h1>Jarvis</h1>
+      {onLock && (
+        <button type="button" onClick={onLock}>
+          Lock
+        </button>
+      )}
       {warning}
       {menu.length > 0 && (
         <nav>
@@ -75,6 +84,15 @@ const onHashChange = (listener: () => void) => {
   };
 };
 
+const lockPage = () => {
+  lockNow().then(
+    () => {
+      lock.set(true);
+    },
+    () => undefined, // not reached: the page stays unlocked, as the server is
+  );
+};
+
 export function App() {
   const current = useSyncExternalStore(onHashChange, () => window.location.hash.slice(1));
   const locked = useSyncExternalStore(lock.subscribe, lock.get);
@@ -87,5 +105,5 @@ export function App() {
       () => undefined, // the socket shows that Jarvis cannot be reached
     );
   }, []);
-  return <AppView current={current} locked={locked} testServices={testServices} />;
+  return <AppView current={current} locked={locked} testServices={testServices} onLock={lockPage} />;
 }
