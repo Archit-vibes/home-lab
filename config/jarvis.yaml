@@ -20,4 +20,5 @@ skills: # free section, one mapping per skill; core does not read it and its def
   notes: {read_count: 5}
   calendar: {calendar_id: primary, event_minutes: 60}
   mail: {max_listed: 5}
+  briefing: {auto: true} # false: no briefing at the first unlock of the day; the command still works
   smarthome: {url: "http://homeassistant:8123"}

@@ -208,6 +208,14 @@ Starter skills and actions: `notes` (`add` `read_latest` `read_recent`), `clock`
 `tomorrow` `add`, all private, `add` confirms), `mail` (`unread`, private), `smarthome` (`turn_on` `turn_off` `status`),
 `server` (`status`), `chat` (`how_are_you` `monologue`).
 
+**Lock and briefing:** `lock.lock` (`lock`, `lock yourself`, `lock jarvis`, the last also spoken without a wake name) ends
+the session once its reply is out: over the socket after the audio (at most 5 s), then `locked` and close 4401; over
+`/api/command` at once. The page lets that audio finish on the locked screen. `briefing.give` (private) says the date,
+today's event count with the first time still to come, and the unread count, from the default Google account.
+After each unlock the page posts `/api/skills/briefing/due` → `{"text": "…" | null}`: text for the first ask of a day from
+04:00 to 12:00 (table `briefing_days`), unless `skills.briefing.auto` is false; then `/api/skills/briefing/audio` →
+`{"audio": [base64 WAV]}`. Blocked sound plays at the next tap; an input sent meanwhile drops it.
+
 ## 5. Handler context
 R-009 R-027 R-048 R-128 R-129 R-151
 

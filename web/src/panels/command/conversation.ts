@@ -188,6 +188,12 @@ export function createConversation(socket: ConversationSocket, onInput: (id: str
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    /** Text that answers no input. It goes above a pending question's entry, which stays by its buttons. */
+    announce: (reply: string) => {
+      const entries = [...state.entries];
+      entries.splice(state.confirm ? -1 : entries.length, 0, { id: newId(), command: "", reply });
+      update({ entries });
+    },
     setDraft: (draft: string) => {
       update({ draft });
     },
