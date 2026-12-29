@@ -2,11 +2,12 @@
 
 Read this first after a restart.
 
-- **Wave:** 4, deployment and final checks
-- **Now:** the real Jarvis (compose project `jarvis`, http://127.0.0.1:8000) is connected to Archit's personal Google account in Personal mode. Archit reports that reading the calendar and unread mail both work (2026-12-29).
-- **Open bugs:** no critical, high or medium. Low ones are in `bugs.md`. The voice check sometimes refuses the enrolled (synthetic) voice; set the cutoff with Archit's real voice.
-- **Waiting for Archit:** see the section below. Nothing blocks the work.
-- **Next step:** Archit tries adding a real event, face unlock and the screens, and picks the extras (briefing first is suggested). Everyday wordings come last, for example "how's the server doing", "any new mail", "what do I have today". The ProBook comes only when all of that works on the laptop.
+- **Wave:** 5, extras: several Google accounts, reminders, Lock button, morning briefing
+- **Now:** all four are in the real Jarvis (compose project `jarvis`, http://127.0.0.1:8000), updated 2026-12-29 with its data kept. A copy of the database from before is in the data volume as `before-2026-12-29.db`.
+- **Checked:** pytest 1939 passed, 1 skipped; web 254 passed. Browser 140 of 145 passed; the 5 failures (small-screen layout, "Loading..." after an error) were fixed and those files passed again, but the whole browser suite was not repeated. Hands-on in Edge with mock Google 12 of 12: briefing, account added and named, reminder set, cancelled, shown and spoken on a locked page.
+- **Not tested:** adding and signing in a second account with real Google, reminders and briefing with real Google, these commands by voice, the phone.
+- **Open bugs:** no critical, high or medium. Low ones are in `bugs.md`.
+- **Next step:** Archit names the accounts on the Accounts page, adds the others and tries reminders and the briefing. Everyday wordings come last, for example "how's the server doing", "any new mail", "what do I have today". The ProBook comes only when all of that works on the laptop.
 
 ## Waiting for Archit
 
@@ -35,3 +36,4 @@ Before each push the top orchestrator runs `scripts/check_secrets.py --all` and 
 | 2026-12-27 | tag `wave-2` | passed | Archit-vibes |
 | 2026-12-27 | wave 3, tag `wave-3` | passed | Archit-vibes |
 | 2026-12-27 | deployment scripts, Yuki's voice, voice cutoff, close matches | passed | Archit-vibes |
+| 2026-12-29 | accounts, reminders, Lock button, briefing | passed | Archit-vibes |
