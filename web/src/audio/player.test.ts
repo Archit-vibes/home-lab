@@ -119,3 +119,32 @@ describe("player", () => {
     expect(element.played).toEqual(["url1"]);
   });
 });
+
+describe("player with a lock and a briefing", () => {
+  it("lets the reply to lock finish on the locked screen", () => {
+    const { element, heard, emit } = setup();
+    const result = { status: "ok", action: "lock.lock" } as Extract<SocketEvent, { type: "result" }>["result"];
+    emit({ type: "result", id: "c1", result });
+    heard("c1");
+    emit({ type: "state", state: "locked" });
+    expect(element.paused).toBe(0);
+    emit({ type: "state", state: "locked" });
+    expect(element.paused).toBe(1);
+  });
+
+  it("keeps blocked briefing audio for the next tap, and drops it after a newer input", async () => {
+    const { element, player } = setup();
+    element.play = () => {
+      element.played.push(element.src);
+      return Promise.reject(Object.assign(new Error("blocked"), { name: "NotAllowedError" }));
+    };
+    player.say(["brief"], player.mark());
+    await flush();
+    player.unlock();
+    expect(element.played).toEqual(["brief", "brief"]);
+    const before = player.mark();
+    player.interrupt("c1");
+    player.say(["late"], before);
+    expect(element.played).not.toContain("late");
+  });
+});

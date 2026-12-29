@@ -8,8 +8,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 
+from core.auth import sessions
 from core.errors import ApiError
-from core.pipeline import ConfirmationNotFound, Pipeline
+from core.pipeline import ConfirmationNotFound, Pipeline, locks
 from core.text import encodable
 
 router = APIRouter()
@@ -41,6 +42,9 @@ async def command(body: CommandBody, request: Request) -> dict[str, Any]:
         raise ApiError("bad_request", "That text has a broken character in it.")
     pipeline: Pipeline = state.pipeline
     result = await pipeline.run_text(body.text, source="typed", session=request.state.session)
+    if locks(result):
+        await sessions.end(state.db, request.state.session.id)
+        state.enrolments.pop(request.state.session.id, None)
     return result.to_json()
 
 

@@ -46,6 +46,6 @@ def test_every_screen_fits(person: Person) -> None:
         expect(page.get_by_text("Loading...")).to_have_count(0)
         check_layout(person)
     person.go("Setup")
-    person.press(page.get_by_role("button", name="Lock"))
+    person.press(page.get_by_role("button", name="Lock now"))
     expect(page.get_by_role("button", name="Unlock", exact=True)).to_be_visible()
     check_layout(person)
