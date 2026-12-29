@@ -209,7 +209,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        data = json.dumps(body).encode()
+        data = b"" if status == 204 else json.dumps(body).encode()
         self._send(status, data[: len(data) // 2] if kind == "half" else data, length=len(data))
 
     def _fault(self, request: str) -> Fault | None:
@@ -298,10 +298,15 @@ class _Handler(BaseHTTPRequestHandler):
         if events is None or collection != "events":
             raise Reject(404, "notFound", "Not Found")
         if identifier:
-            if self.command != "GET":
-                raise Reject(403, "forbidden", "The mock neither changes nor deletes events.")
+            if self.command not in ("GET", "DELETE"):
+                raise Reject(403, "forbidden", "The mock does not change events.")
             if identifier not in events:
                 raise Reject(404, "notFound", "Not Found")
+            if self.command == "DELETE":
+                if events[identifier]["status"] == "cancelled":
+                    raise Reject(410, "deleted", "Resource has been deleted")
+                events[identifier]["status"] = "cancelled"
+                return 204, None
             return 200, events[identifier]
         if self.command == "POST":
             return self._insert(events, json.loads(raw))

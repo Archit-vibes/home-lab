@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from fastapi import Request
@@ -10,7 +11,7 @@ from fastapi import Request
 from core.context import Context
 from core.errors import ApiError
 
-__all__ = ["PRIVATE", "ApiError", "Confirmation", "Reply", "SkillError", "skill_context"]
+__all__ = ["PRIVATE", "ApiError", "Confirmation", "Notice", "Reply", "SkillError", "skill_context"]
 
 PRIVATE = "(private)"  # what history keeps of a private reply that gives no summary
 
@@ -26,6 +27,16 @@ class Reply:
 class Confirmation:
     question: str
     args: dict[str, Any]  # replaces the action's arguments on "yes"
+
+
+@dataclass(frozen=True)
+class Notice:
+    """Something that has fallen due, pushed to open pages (core/notices.py)."""
+
+    id: int
+    due: datetime
+    text: str  # shown and spoken as is
+    told: bool  # some page has had it
 
 
 class SkillError(Exception):

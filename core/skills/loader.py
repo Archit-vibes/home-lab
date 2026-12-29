@@ -83,7 +83,7 @@ def _load(folder: Path, phrase_chars: int) -> Skill:
     for name in [*manifest.actions, *(event.name for event in manifest.events)]:
         skill.functions[name] = _function(handler, name)
     optional = [f"confirm_{name}" for name, action in manifest.actions.items() if action.confirm]
-    for name in [*optional, "fixed_lines", "hint_words"]:
+    for name in [*optional, "fixed_lines", "hint_words", "notices", "noticed"]:
         if hasattr(handler, name):
             skill.functions[name] = _function(handler, name)
     if hasattr(handler, "check_config"):

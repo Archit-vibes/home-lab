@@ -18,7 +18,8 @@ from core.errors import error_response
 
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
 EXEMPT = frozenset(
-    {("GET", "/api/health"), ("GET", "/api/auth/status"), ("POST", "/api/auth/face"), ("POST", "/api/auth/pin")}
+    {("GET", "/api/health"), ("GET", "/api/auth/status"), ("POST", "/api/auth/face"), ("POST", "/api/auth/pin"),
+     ("WEBSOCKET", "/api/notices/ws")}  # checks for itself who may get what (D-080)
 )
 # What a request without a session may send. Only a face photo is larger, and those are counted apart, so that
 # headers alone can never take the room of other requests (contracts section 14).

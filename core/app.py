@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
-from core import auth, commands, dashboard, routes, voice, ws
+from core import auth, commands, dashboard, notices, routes, voice, ws
 from core.config import Settings
 from core.context import Clock, HttpClient, SafeLogger
 from core.db import FILE_NAME, Database
@@ -170,7 +170,7 @@ def create_app(settings: Settings, models: Models | None = None, clock: Clock | 
         body = {"status": "ok" if ok else "error", "version": settings.version}
         return JSONResponse(body, status_code=200 if ok else 503)
 
-    for module in (routes, ws, auth, voice, dashboard):
+    for module in (routes, ws, auth, voice, dashboard, notices):
         app.include_router(module.router, prefix="/api")
     for skill in loaded:
         if skill.router:

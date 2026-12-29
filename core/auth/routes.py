@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from starlette.datastructures import State
 
 from core import audio, images
-from core.auth import attempts, pin, profiles, sessions
+from core.auth import attempts, notice_keys, pin, profiles, sessions
 from core.context import SafeLogger, iso_utc
 from core.errors import ApiError
 from core.models import Embedding, FaceError, FaceModel, ModelUnavailable, run
@@ -86,6 +86,15 @@ async def _unlock(request: Request, response: Response) -> dict[str, bool]:
         token,
         max_age=sessions.COOKIE_SECONDS,
         path="/",
+        httponly=True,
+        samesite="strict",
+        secure=_secure(request),
+    )
+    response.set_cookie(
+        notice_keys.COOKIE,
+        await notice_keys.issue(state.db, state.clock, request.cookies.get(notice_keys.COOKIE)),
+        max_age=notice_keys.COOKIE_SECONDS,
+        path="/api",
         httponly=True,
         samesite="strict",
         secure=_secure(request),
