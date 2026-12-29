@@ -2,6 +2,6 @@ name: spotify
 actions:
   play: # opens the search on the device that asked; the person presses play
     params: [text]
-    phrases: ["play {text}", "search spotify for {text}"]
+    phrases: ["play {text}", "plays {text}", "search spotify for {text}"]
   open:
     phrases: ["open spotify"]

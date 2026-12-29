@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeConnection, result } from "../../test/fakeSocket";
-import { createConversation, NO_REPLY, NOT_SENT } from "./conversation";
+import { BLOCKED, createConversation, NO_REPLY, NOT_SENT } from "./conversation";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-01-01T00:00:00Z") });
@@ -41,7 +41,7 @@ describe("conversation", () => {
 
   it("opens the page a reply brings once, and keeps its button", () => {
     const fake = fakeConnection();
-    const openPage = vi.fn();
+    const openPage = vi.fn(() => true);
     const conversation = createConversation(fake.socket, undefined, openPage);
     fake.socket.connect();
     fake.last().open();
@@ -52,6 +52,10 @@ describe("conversation", () => {
     expect(conversation.get().entries).toMatchObject([{ link }, { reply: "Noted." }]);
     fake.last().receive(result("c3", { link: { url: "javascript:alert(1)", label: "x" } }));
     expect(openPage).toHaveBeenCalledTimes(1);
+    expect(conversation.get().notice).toBeNull();
+    openPage.mockReturnValue(false);
+    fake.last().receive(result("c4", { link }));
+    expect(conversation.get().notice).toBe(BLOCKED);
   });
 
   it("sends nothing for blank text", () => {

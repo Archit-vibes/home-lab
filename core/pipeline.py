@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import re
 import secrets
 import sqlite3
 from collections.abc import Coroutine
@@ -44,6 +45,7 @@ SET_LINES = (
     PASSED,
 )
 
+_SLOT = re.compile(r"\{[^{}]*\}")  # a suggestion is read aloud, so it says "play …"
 LOCK_ACTION = "lock.lock"  # the caller ends the session once this has run
 Source = Literal["typed", "voice"]
 _Result = TypeVar("_Result")
@@ -343,7 +345,7 @@ class Pipeline:
                 return await self._finish(
                     turn,
                     "suggestion",
-                    Reply(f"I didn't run anything. Did you mean “{phrase}”?"),
+                    Reply(f"I didn't run anything. Did you mean “{_SLOT.sub('…', phrase)}”?"),
                     suggestion=phrase,
                     template=self._private(*owner, phrase) if owner else None,
                     unheard=self._starts_private(rest),

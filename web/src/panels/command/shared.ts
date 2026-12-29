@@ -5,5 +5,7 @@ import { createConversation } from "./conversation";
 
 export const conversation = createConversation(socket, player.interrupt, (url) => {
   // A browser may block this when the last tap was a while ago: the reply has a button too.
-  window.open(url, "_blank", "noopener");
+  const opened = window.open(url, "_blank");
+  if (opened) opened.opener = null;
+  return opened !== null;
 });

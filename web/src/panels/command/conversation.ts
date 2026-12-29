@@ -5,6 +5,7 @@ import type { Answer, PageLink, PendingConfirm } from "../../api/types";
 
 export const NO_REPLY = "The connection was lost before a reply. This may or may not have run.";
 export const NOT_SENT = "Not sent: there is no connection. Try again when it is back.";
+export const BLOCKED = "Your browser blocked the new tab. Use the button, or allow pop-ups for this page.";
 /** A spoken command until its words are known. */
 export const SPOKEN = "Spoken command";
 export const ASK_AGAIN = "The connection was lost, so the question was dropped. Ask again if you still want it.";
@@ -27,11 +28,11 @@ export interface ConversationState {
 
 export type ConversationSocket = Pick<JarvisSocket, "state" | "subscribe" | "sendText" | "sendConfirm">;
 
-/** `onInput` is told the id of every input sent, `openPage` the page a reply has just brought. */
+/** `onInput` is told the id of every input sent, `openPage` the page a reply has just brought. It says whether the page opened. */
 export function createConversation(
   socket: ConversationSocket,
   onInput: (id: string) => void = () => undefined,
-  openPage: (url: string) => void = () => undefined,
+  openPage: (url: string) => boolean = () => true,
 ) {
   let state: ConversationState = { entries: [], draft: "", confirm: null, connection: socket.state, notice: null };
   let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -154,7 +155,7 @@ export function createConversation(
         break;
       case "result":
         setReply(event.id, event.result.heard ?? "", event.result.reply, event.result.link);
-        if (event.result.link) openPage(event.result.link.url);
+        if (event.result.link && !openPage(event.result.link.url)) update({ notice: BLOCKED });
         if (event.result.confirm) askers.set(event.result.confirm.id, event.id);
         // An id that was not sent from here counts as the newest input.
         if (!places.has(event.id)) give(event.id);

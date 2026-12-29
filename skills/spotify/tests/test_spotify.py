@@ -14,6 +14,7 @@ from tests.fakes.app import running, say
     [
         ("play Blinding Lights", "Blinding Lights", "Blinding%20Lights"),
         ("Yuki, play Yellow by Coldplay on Spotify, please.", "Yellow by Coldplay", "Yellow%20by%20Coldplay"),
+        ("Jarvis plays Zahir", "Zahir", "Zahir"),  # as "play" is often heard
         ("search Spotify for AC/DC & friends?", "AC/DC & friends", "AC%2FDC%20%26%20friends"),
         ("play तुम ही हो", "तुम ही हो", "%E0%A4%A4%E0%A5%81%E0%A4%AE%20%E0%A4%B9%E0%A5%80%20%E0%A4%B9%E0%A5%8B"),
     ],
