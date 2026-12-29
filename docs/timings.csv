@@ -84,3 +84,4 @@ wave,task,agent,start,end,minutes
 4,deploy,deploy-agent,2026-12-27T14:58:35+05:30,2026-12-27T15:09:12+05:30,10.6
 4,stt-hint,stt-fixer,2026-12-27T15:19:35+05:30,2026-12-27T16:00:50+05:30,41.2
 5,lock-briefing,lockbrief,2026-12-29T14:10:05+05:30,2026-12-29T14:16:25+05:30,6.3
+9,reminders,builder-reminders,2026-12-29T14:10:05+05:30,2026-12-29T14:29:49+05:30,19.7
