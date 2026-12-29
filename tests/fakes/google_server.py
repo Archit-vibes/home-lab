@@ -56,6 +56,19 @@ class State:
     mails: list[dict[str, Any]] = field(default_factory=list)
     faults: list[Fault] = field(default_factory=list)
     log: list[tuple[str, str, dict[str, list[str]]]] = field(default_factory=list)  # method, path, query
+    email: str = "home@example.com"
+    others: dict[str, State] = field(default_factory=dict)  # further accounts, by client id
+
+    def add_account(self, client_id: str, email: str) -> State:
+        """Another Google account behind its own client: its own tokens, events and mail."""
+        other = self.others[client_id] = State(client_id=client_id, email=email)
+        return other
+
+    def for_client(self, client_id: str | None) -> State:
+        return self.others.get(client_id or "", self)
+
+    def for_token(self, token: str) -> State:
+        return next((other for other in self.others.values() if token in other.access), self)
 
     def issue(self) -> tuple[str, str]:
         """A fresh access token and refresh token."""
@@ -248,7 +261,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _authorise(self, asked: dict[str, str]) -> tuple[int, Any]:
         redirect = asked.get("redirect_uri", "")
         if (
-            asked.get("client_id") != self.server.state.client_id
+            asked.get("client_id") != self.server.state.for_client(asked.get("client_id")).client_id
             or urlsplit(redirect).hostname != "127.0.0.1"
             or asked.get("response_type") != "code"
             or asked.get("code_challenge_method") != "S256"
@@ -256,16 +269,17 @@ class _Handler(BaseHTTPRequestHandler):
             or not set(asked.get("scope", "").split()) <= {CALENDAR_SCOPE, MAIL_SCOPE}
         ):
             raise Reject(400, "badRequest", "invalid_request")
-        if self.server.state.deny:
+        state = self.server.state.for_client(asked.get("client_id"))
+        if state.deny:
             answer = {"error": "access_denied", "state": asked.get("state", "")}
         else:
             code = secrets.token_urlsafe(16)
-            self.server.state.codes[code] = asked
+            state.codes[code] = asked
             answer = {"code": code, "state": asked.get("state", "")}
         return 302, {"location": f"{redirect}?{urlencode(answer)}"}
 
     def _token(self, form: dict[str, str]) -> tuple[int, Any]:
-        state = self.server.state
+        state = self.server.state.for_client(form.get("client_id"))
         if form.get("client_id") != state.client_id or form.get("client_secret") != state.client_secret:
             return 401, {"error": "invalid_client", "error_description": "Unauthorized"}
         invalid = 400, {"error": "invalid_grant", "error_description": "Token has been expired or revoked."}
@@ -287,13 +301,16 @@ class _Handler(BaseHTTPRequestHandler):
             return 400, {"error": "unsupported_grant_type"}
         return 200, {"access_token": access, "scope": " ".join(state.grant), **reply}
 
+    def state_of_token(self) -> State:
+        return self.server.state.for_token(self.headers.get("Authorization", "").removeprefix("Bearer "))
+
     def _signed_in(self) -> None:
         token = self.headers.get("Authorization", "").removeprefix("Bearer ")
-        if token not in self.server.state.access:
+        if token not in self.state_of_token().access:
             raise Reject(401, "authError", "Invalid Credentials")
 
     def _calendar(self, calendar: str, rest: str, query: dict[str, list[str]], raw: bytes) -> tuple[int, Any]:
-        events = self.server.state.events.get(calendar)
+        events = self.state_of_token().events.get(calendar)
         collection, _, identifier = rest.partition("/")
         if events is None or collection != "events":
             raise Reject(404, "notFound", "Not Found")
@@ -349,7 +366,9 @@ class _Handler(BaseHTTPRequestHandler):
     def _gmail(self, rest: str, query: dict[str, list[str]]) -> tuple[int, Any]:
         if self.command != "GET":
             raise Reject(403, "insufficientPermissions", "Request had insufficient authentication scopes.")
-        mails = self.server.state.mails
+        mails = self.state_of_token().mails
+        if rest == "profile":
+            return 200, {"emailAddress": self.state_of_token().email}
         if rest.startswith("labels/"):
             label = rest.removeprefix("labels/")
             having = [mail for mail in mails if label in mail["labelIds"]]

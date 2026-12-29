@@ -43,6 +43,13 @@ def unlock(client: TestClient) -> str:
     return str(key)
 
 
+def told(socket: Any) -> str:
+    """The text of the next notice. No voice is loaded, so its end follows at once."""
+    notice = socket.receive_json()
+    assert socket.receive_json() == {"type": "notice.end", "id": notice["id"]}
+    return str(notice["text"])
+
+
 def events(google: MockGoogle) -> list[dict[str, Any]]:
     return list(google.state.events["primary"].values())
 
@@ -106,7 +113,7 @@ def test_due_once_to_open_pages_and_missed_ones_after_a_restart(tmp_path: Path) 
         with connect(client) as socket:
             nothing_more(socket)  # not before it is due
             clock.advance(TO_FIVE)
-            assert socket.receive_json()["text"] == "Reminder: call mom"
+            assert told(socket) == "Reminder: call mom"
             nothing_more(socket)
         clock.advance(120)
         with connect(client) as socket:  # a page opened later: somebody has had it
@@ -115,7 +122,7 @@ def test_due_once_to_open_pages_and_missed_ones_after_a_restart(tmp_path: Path) 
     clock.advance(3600)  # due while nothing was running
     with running(tmp_path, clock) as client:
         with connect(client) as socket:
-            assert socket.receive_json()["text"] == "Reminder from today at 5:03 PM: water plants"
+            assert told(socket) == "Reminder from today at 5:03 PM: water plants"
             nothing_more(socket)
         with connect(client) as socket:
             nothing_more(socket)
@@ -160,7 +167,7 @@ def test_the_locked_key_receives_due_notices_and_nothing_else(tmp_path: Path) ->
         with connect(client) as socket:
             nothing_more(socket)
             clock.advance(TO_FIVE - 3600)
-            assert socket.receive_json()["text"] == "Reminder: call mom"
+            assert told(socket) == "Reminder: call mom"
 
 
 @pytest.mark.parametrize("case", ["never unlocked", "switched off", "PIN changed"])
@@ -180,3 +187,19 @@ def test_who_gets_nothing_on_a_locked_page(tmp_path: Path, case: str) -> None:
         with connect(client) as socket, pytest.raises(WebSocketDisconnect) as closed:
             socket.receive_json()
         assert closed.value.code == 4401
+
+
+def test_with_two_accounts_the_question_names_the_default(tmp_path: Path) -> None:
+    with google_app(tmp_path) as (client, google):
+
+        async def second_account() -> None:
+            await client.app.state.db.execute(  # type: ignore[attr-defined]
+                "INSERT INTO google_accounts (slot, name, also, is_default) VALUES ('s1', 'college', '[]', 0)"
+            )
+
+        assert client.portal is not None
+        client.portal.call(second_account)
+        asked = say(client, CALL)
+        assert asked["reply"].endswith("at 5 PM? It goes to your main calendar.")
+        client.post("/api/confirm", json={"id": asked["confirm"]["id"], "answer": "yes"})
+        assert events(google)[0]["summary"] == "call mom"

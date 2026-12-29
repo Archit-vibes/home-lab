@@ -131,6 +131,7 @@ class _Page:
             self._sent.add(key)
             await _noticed(self._state, skill, notice.id)
             await self._say(id, notice.text)
+            await self._socket.send_json({"type": "notice.end", "id": id})  # its audio is queued as one
         return True
 
     async def serve(self) -> None:

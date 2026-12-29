@@ -28,4 +28,4 @@ def browse(url: str) -> None:
 if __name__ == "__main__":
     if not load_settings().secret(BASE_URL_NAME):
         sys.exit(f"{BASE_URL_NAME} is not set: this signs in to the mock Google only.")
-    sys.exit(main(browse))
+    sys.exit(main(browse, name=sys.argv[1] if len(sys.argv) > 1 else ""))

@@ -170,8 +170,11 @@ def best(phrase: Phrase, words: Sequence[Word], text: str, now: datetime) -> Can
         for variant, preset in _variants(phrase)
         for candidate in _candidate(variant, preset, words, text, now)
     )
-    return max(
-        found,
-        key=lambda c: (c.eligible, c.exact, c.error is None, c.score, c.split),
-        default=_partial(phrase, [word.norm for word in words]),
-    )
+    otherwise = _partial(phrase, [word.norm for word in words])
+    everything = any("all" in group for group in phrase.fixed) and all(word.norm != "all" for word in words)
+    if "account" in phrase.slots or everything:
+        # Exact or not meant at all: naming an account, or asking for "all", is never a guess and must not stand in
+        # the way of the command that is close.
+        found = (candidate for candidate in found if candidate.exact)
+        otherwise = Candidate(False, False, 0.0, phrase.fixed_count, {})
+    return max(found, key=lambda c: (c.eligible, c.exact, c.error is None, c.score, c.split), default=otherwise)

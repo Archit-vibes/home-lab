@@ -34,7 +34,8 @@ async def issue(db: Database, clock: Clock, current: str | None) -> str:
         )
         await tx.execute(
             "DELETE FROM settings WHERE key LIKE 'notice\\_key:%' ESCAPE '\\' AND key NOT IN "
-            "(SELECT key FROM settings WHERE key LIKE 'notice\\_key:%' ESCAPE '\\' ORDER BY value DESC, rowid DESC LIMIT ?)",
+            "(SELECT key FROM settings WHERE key LIKE 'notice\\_key:%' ESCAPE '\\' "
+            "ORDER BY value DESC, rowid DESC LIMIT ?)",
             (MAX_KEYS,),
         )
     return token

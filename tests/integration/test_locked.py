@@ -22,6 +22,8 @@ from tests.integration.harness import PIN, WAIT, Server, Socket, wait_until
 
 LOCKED = {"error": {"code": "locked", "message": "Unlock first."}}
 EXEMPT = {("GET", "/api/health"), ("GET", "/api/auth/status"), ("POST", "/api/auth/face"), ("POST", "/api/auth/pin")}
+EXEMPT |= {("GET", "/api/skills/google/callback")}  # a single-use state guards it (tests/google)
+ACCOUNTS = "/api/skills/google/accounts"
 SMART = "/api/skills/smarthome"
 
 
@@ -119,7 +121,18 @@ def requests(server: Server, question: str) -> list[tuple[tuple[str, str], str, 
         (("DELETE", enrolment), "/api/enroll/x", {}),
         (("GET", "/api/enroll/voice/prompts"), "", {}),
         (("GET", "/api/skills/lab/runs"), "", {}),
+        (("GET", ACCOUNTS), "", {}),
+        (("POST", ACCOUNTS), "", {"json": {"name": "college", "client_id": "a", "client_secret": "b"}}),
+        (("PATCH", f"{ACCOUNTS}/{{slot}}"), f"{ACCOUNTS}/env", {"json": {"name": "other"}}),
+        (("DELETE", f"{ACCOUNTS}/{{slot}}"), f"{ACCOUNTS}/env", {}),
+        (("POST", f"{ACCOUNTS}/{{slot}}/signin"), f"{ACCOUNTS}/env/signin", {}),
         (("GET", "/api/skills/notes/items"), "", {}),
+        (("POST", "/api/skills/briefing/due"), "", {}),
+        (("POST", "/api/skills/briefing/audio"), "", {}),
+        (("GET", "/api/skills/reminders/items"), "", {}),
+        (("DELETE", "/api/skills/reminders/items/{id}"), "/api/skills/reminders/items/1", {}),
+        (("GET", "/api/notices/locked"), "", {}),
+        (("PUT", "/api/notices/locked"), "", {"json": {"on": False}}),
         (("GET", f"{SMART}/devices"), "", {}),
         (("GET", f"{SMART}/entities"), "", {}),
         (("POST", f"{SMART}/devices"), "", new_device),

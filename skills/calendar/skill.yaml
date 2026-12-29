@@ -1,5 +1,4 @@
 name: calendar
-requires: {env: [JARVIS_GOOGLE_CLIENT_ID, JARVIS_GOOGLE_CLIENT_SECRET]}
 actions:
   today:
     phrases: ["what's on my calendar today", "what's on my calendar"]
@@ -13,5 +12,23 @@ actions:
     params: [event, day, time]
     phrases: ["add {event} on {day} at {time}"]
     close_match: true
+    confirm: true
+    private: true
+  today_on:
+    params: [account]
+    phrases: ["what's on my {account} calendar today", "what's on my {account} calendar"]
+    private: true
+  tomorrow_on:
+    params: [account]
+    phrases: ["what's on my {account} calendar tomorrow"]
+    private: true
+  add_on:  # an account that is not known here is refused
+    params: [event, day, time, account]
+    phrases: ["add {event} on {day} at {time} to {account}"]
+    confirm: true
+    private: true
+  add_to:  # an account that is not known here is part of the title: "add talk to mum on Monday at 5 pm"
+    params: [event, account, day, time]
+    phrases: ["add {event} to {account} on {day} at {time}"]
     confirm: true
     private: true

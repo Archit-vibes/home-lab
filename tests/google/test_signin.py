@@ -186,7 +186,7 @@ def test_sign_in_prints_and_logs_no_code_token_or_secret(
             browse(url)
 
         original = signin.sign_in
-        monkeypatch.setattr(signin, "sign_in", lambda settings, show: original(settings, show, port=0))
+        monkeypatch.setattr(signin, "sign_in", lambda *given, **named: original(*given, port=0, **named))
         assert signin.main(show) == 0
         saved = tokens.load(tmp_path)
         exchanged = google.requests("/token")

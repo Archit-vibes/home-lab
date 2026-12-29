@@ -13,14 +13,14 @@ actions:
     confirm: true
     private: true
   add_in_minutes:
-    params: [text, minutes]
-    phrases: ["remind me to {text} in {minutes} minutes", "remind me to {text} in {minutes} minute"]
+    params: [text, number]
+    phrases: ["remind me to {text} in {number} minutes", "remind me to {text} in {number} minute"]
     close_match: true
     confirm: true
     private: true
   add_in_hours:
-    params: [text, hours]
-    phrases: ["remind me to {text} in {hours} hours", "remind me to {text} in {hours} hour"]
+    params: [text, number]
+    phrases: ["remind me to {text} in {number} hours", "remind me to {text} in {number} hour"]
     close_match: true
     confirm: true
     private: true

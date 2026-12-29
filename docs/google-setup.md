@@ -92,6 +92,35 @@ database or in backups, so after restoring onto a new machine repeat part C.
 14. In Jarvis say or type `what's on my calendar today`, then `read my unread mail`.
 15. To try adding: `add test event tomorrow at 5 pm`, answer **yes**, and delete it in Google Calendar afterwards.
 
+## Adding another account
+
+One Google account per sign-in, each with **its own project and client**: a Personal mode project only serves the
+account that made it. A work or school account may be blocked by its administrator, and Jarvis cannot get round that.
+
+1. Do this on the machine running Jarvis (or through `ssh -L 8000:127.0.0.1:8000 you@the-laptop`, then open
+   <http://localhost:8000>). Google cannot send the browser back to any other address.
+2. In the browser, sign in to the Google account you are adding, and do steps 2 to 7 of part A with it.
+3. In Jarvis open **Accounts**. If you already have the account from `.env`, it is listed first as `main`: rename it
+   there if you like. No new sign-in is needed for it.
+4. Under **Add an account** give a name (`college`), other spoken names if you want (`second`), the client ID and the
+   client secret, and press **Add**.
+5. Press **Sign in with Google** on it, choose that account and allow both permissions. Then **Back to Jarvis**.
+
+The command line works too, after adding the account on the page:
+`docker compose run --rm -p 127.0.0.1:8765:8765 jarvis python -m integrations.google.signin college`.
+
+What to say (no name means the default account, which you choose on the page):
+
+- `read my college mail`, `read all my mail`
+- `what's on my college calendar today` (or `tomorrow`)
+- `add exam on Monday at 5 pm to college`, or `add exam to college on Monday at 5 pm`
+
+A title may hold "to": `add talk to mum on Monday at 5 pm` is an event called "talk to mum". But if the words after
+"to" are an account's name, they mean the account; the yes or no question shows which was understood.
+
+The client secrets and sign-ins are private files in Jarvis's data volume, not in the database or its backups. After
+restoring onto a new machine, add the accounts again.
+
 ## If something goes wrong
 
 | What you see | What to do |

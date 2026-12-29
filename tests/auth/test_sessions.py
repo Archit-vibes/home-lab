@@ -17,6 +17,7 @@ from tests.fakes.app import ORIGIN, query, sign_in
 
 SOCKET = {"Origin": ORIGIN, "Host": "127.0.0.1:8000"}
 EXEMPT = {("GET", "/api/health"), ("GET", "/api/auth/status"), ("POST", "/api/auth/face"), ("POST", "/api/auth/pin")}
+EXEMPT |= {("GET", "/api/skills/google/callback")}  # a single-use state guards it (tests/google)
 
 
 def routes(client: TestClient) -> list[tuple[str, str]]:

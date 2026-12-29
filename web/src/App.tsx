@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { authStatus } from "./api/client";
 import { lock } from "./api/lock";
 import { lockNow } from "./screens/unlock/api";
+import { LockedNotices } from "./noticesPage";
 import { panels, screens, type PanelDef, type ScreenDef } from "./registry";
 
 /** The screen shown while locked; it is not in the menu. Wave 2 adds it. */
@@ -105,5 +106,10 @@ export function App() {
       () => undefined, // the socket shows that Jarvis cannot be reached
     );
   }, []);
-  return <AppView current={current} locked={locked} testServices={testServices} onLock={lockPage} />;
+  return (
+    <>
+      {locked && <LockedNotices />}
+      <AppView current={current} locked={locked} testServices={testServices} onLock={lockPage} />
+    </>
+  );
 }

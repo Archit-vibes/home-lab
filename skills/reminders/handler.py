@@ -11,6 +11,7 @@ from typing import Any
 from core.context import Context, iso_utc
 from core.skills.api import Confirmation, Notice, Reply, SkillError
 from integrations.google import reminders as calendar
+from integrations.google.accounts import ENV_SLOT, NONE_YET, Account, load
 from integrations.google.client import Google, GoogleError
 
 DEFAULT_CALENDAR = "primary"
@@ -22,8 +23,27 @@ SUMMARY = "Reminder."
 PAGE_ONLY = "It is not in your calendar, so you will only hear it on an open Jarvis page."
 UNSURE = "I couldn't confirm it reached your calendar, so count on hearing it only on an open Jarvis page."
 EVENT_LEFT = "I couldn't remove its calendar event, so delete that in your calendar."
-_UNITS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen".split()
-_UNITS += "sixteen seventeen eighteen nineteen".split()
+_UNITS = (  # to nineteen
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+)
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "ninety": 90}
 
 
@@ -66,12 +86,19 @@ def _when(due: datetime, today: date) -> str:
     return f"{day} at {clock}"
 
 
-def _ask(ctx: Context, text: str, due: datetime) -> Confirmation:
+async def _account(ctx: Context, slot: str) -> Account | None:
+    return next((one for one in await load(ctx.db, ctx.settings) if one.slot == slot), None)
+
+
+async def _ask(ctx: Context, text: str, due: datetime) -> Confirmation:
+    found = await load(ctx.db, ctx.settings)
+    slot = found[0].slot if found else None
+    named = f" It goes to your {found[0].name} calendar." if len(found) > 1 else ""
     today = ctx.clock.now().date()
     when = _when(due, today)
     if (due.date() - today).days in (0, 1):
         when = when.replace(" at ", f", {due:%A} {due.day} {due:%B}, at ", 1)
-    return Confirmation(f"Remind you to “{text}” {when}?", {"text": text, "due": due})
+    return Confirmation(f"Remind you to “{text}” {when}?{named}", {"text": text, "due": due, "slot": slot})
 
 
 async def confirm_add_at(ctx: Context, text: str, time: time) -> Confirmation:
@@ -79,46 +106,50 @@ async def confirm_add_at(ctx: Context, text: str, time: time) -> Confirmation:
     due = datetime.combine(now.date(), time, ctx.clock.zone)
     if due <= now:  # the question then says "tomorrow"
         due = datetime.combine(now.date() + timedelta(days=1), time, ctx.clock.zone)
-    return _ask(ctx, text, due)
+    return await _ask(ctx, text, due)
 
 
 async def confirm_add_on(ctx: Context, text: str, day: date, time: time) -> Confirmation:
-    return _ask(ctx, text, datetime.combine(day, time, ctx.clock.zone))
+    return await _ask(ctx, text, datetime.combine(day, time, ctx.clock.zone))
 
 
-def _ahead(ctx: Context, text: str, said: str, unit: int) -> Confirmation:
+async def _ahead(ctx: Context, text: str, said: str, unit: int) -> Confirmation:
     number = _number(said)
     if number is None or not 0 < number * unit <= MAX_MINUTES:
         raise SkillError("Say a number of minutes or hours, up to a week ahead.", summary=SUMMARY)
     now = ctx.clock.utcnow().replace(microsecond=0)
-    return _ask(ctx, text, (now + timedelta(minutes=number * unit)).astimezone(ctx.clock.zone))
+    return await _ask(ctx, text, (now + timedelta(minutes=number * unit)).astimezone(ctx.clock.zone))
 
 
-async def confirm_add_in_minutes(ctx: Context, text: str, minutes: str) -> Confirmation:
-    return _ahead(ctx, text, minutes, 1)
+async def confirm_add_in_minutes(ctx: Context, text: str, number: str) -> Confirmation:
+    return await _ahead(ctx, text, number, 1)
 
 
-async def confirm_add_in_hours(ctx: Context, text: str, hours: str) -> Confirmation:
-    return _ahead(ctx, text, hours, 60)
+async def confirm_add_in_hours(ctx: Context, text: str, number: str) -> Confirmation:
+    return await _ahead(ctx, text, number, 60)
 
 
-def _google(ctx: Context) -> Google:
-    return Google(ctx.http, ctx.settings, ctx.clock)
+def _google(ctx: Context, account: Account | None) -> Google:
+    if account is None:
+        raise GoogleError(NONE_YET)
+    return Google(ctx.http, ctx.settings, ctx.clock, account)
 
 
-async def _add(ctx: Context, text: str, due: datetime) -> Reply:
+async def _add(ctx: Context, text: str, due: datetime, slot: str | None) -> Reply:
     now = ctx.clock.utcnow()
     await ctx.db.execute("DELETE FROM reminders WHERE due_at < ?", (iso_utc(now - KEPT),))
-    calendar_id = ctx.config.get("calendar_id", DEFAULT_CALENDAR)
+    account = await _account(ctx, slot) if slot else None
+    # The calendar set in the settings belongs to the `.env` account, as in the calendar skill.
+    calendar_id = ctx.config.get("calendar_id", DEFAULT_CALENDAR) if slot == ENV_SLOT else DEFAULT_CALENDAR
     event_id = uuid.uuid4().hex
     # Saved first: whatever Google does, the reminder is kept.
     row = await ctx.db.execute(
-        "INSERT INTO reminders (text, due_at, calendar_id, event_id, created_at) VALUES (?, ?, ?, ?, ?)",
-        (text, iso_utc(due), calendar_id, event_id, iso_utc(now)),
+        "INSERT INTO reminders (text, due_at, account, calendar_id, event_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (text, iso_utc(due), slot, calendar_id, event_id, iso_utc(now)),
     )
     done = f"I'll remind you to “{text}” {_when(due, ctx.clock.now().date())}."
     try:
-        await calendar.add(_google(ctx), calendar_id, event_id, text, due)
+        await calendar.add(_google(ctx, account), calendar_id, event_id, text, due)
     except calendar.MaybeSaved as exc:
         ctx.log.warning("google_failed", skill="reminders", error_type=type(exc).__name__)
         return Reply(f"{done} {UNSURE}", summary=SUMMARY)
@@ -129,20 +160,20 @@ async def _add(ctx: Context, text: str, due: datetime) -> Reply:
     return Reply(f"{done} It is in your calendar too.", summary=SUMMARY)
 
 
-async def add_at(ctx: Context, text: str, due: datetime) -> Reply:
-    return await _add(ctx, text, due)
+async def add_at(ctx: Context, text: str, due: datetime, slot: str | None) -> Reply:
+    return await _add(ctx, text, due, slot)
 
 
-async def add_on(ctx: Context, text: str, due: datetime) -> Reply:
-    return await _add(ctx, text, due)
+async def add_on(ctx: Context, text: str, due: datetime, slot: str | None) -> Reply:
+    return await _add(ctx, text, due, slot)
 
 
-async def add_in_minutes(ctx: Context, text: str, due: datetime) -> Reply:
-    return await _add(ctx, text, due)
+async def add_in_minutes(ctx: Context, text: str, due: datetime, slot: str | None) -> Reply:
+    return await _add(ctx, text, due, slot)
 
 
-async def add_in_hours(ctx: Context, text: str, due: datetime) -> Reply:
-    return await _add(ctx, text, due)
+async def add_in_hours(ctx: Context, text: str, due: datetime, slot: str | None) -> Reply:
+    return await _add(ctx, text, due, slot)
 
 
 def _item(ctx: Context, row: Any) -> Item:
@@ -185,7 +216,8 @@ async def cancel(ctx: Context, id: int) -> str | None:
     done = f"Cancelled the reminder “{row['text']}”."
     if row["event_id"]:
         try:
-            await calendar.delete(_google(ctx), row["calendar_id"], row["event_id"])
+            account = await _account(ctx, row["account"])
+            await calendar.delete(_google(ctx, account), row["calendar_id"], row["event_id"])
         except GoogleError as exc:
             ctx.log.warning("google_failed", skill="reminders", error_type=type(exc).__name__)
             return f"{done} {EVENT_LEFT}"

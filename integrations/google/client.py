@@ -7,7 +7,7 @@ import re
 import weakref
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -15,6 +15,9 @@ import httpx
 from core.config import Settings
 from core.context import Clock, HttpClient, ServiceError, ServiceTimeout
 from integrations.google import tokens
+
+if TYPE_CHECKING:
+    from integrations.google.accounts import Account
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -64,8 +67,9 @@ def in_container() -> bool:
     return Path("/.dockerenv").exists()
 
 
-def sign_in_command() -> str:
-    return CONTAINER_SIGN_IN_COMMAND if in_container() else SIGN_IN_COMMAND
+def sign_in_command(account: str = "") -> str:
+    command = CONTAINER_SIGN_IN_COMMAND if in_container() else SIGN_IN_COMMAND
+    return f'{command} "{account}"' if " " in account else f"{command} {account}" if account else command
 
 
 def google_url(settings: Settings, url: str) -> str:
@@ -118,15 +122,40 @@ class Google:
     http: HttpClient
     settings: Settings
     clock: Clock
+    account: Account | None = None  # None: the default account
+
+    def __post_init__(self) -> None:
+        if self.account is None:  # chosen once, so that one call never crosses accounts
+            from integrations.google.accounts import Account, load_blocking
+
+            found = load_blocking(self.settings)
+            object.__setattr__(self, "account", found[0] if found else Account())
+
+    @property
+    def _account(self) -> Account:
+        assert self.account is not None
+        return self.account
+
+    @property
+    def _name(self) -> str:
+        """The account's name, for the sign-in command. The `.env` account needs none while it is the default."""
+        account = self._account
+        return "" if account.slot == "env" and account.default else account.name
 
     def signed_in(self) -> None:
         """Raise unless there is a token file to use."""
         self._tokens()
 
     def _tokens(self) -> tokens.Tokens:
-        found = tokens.load(self.settings.data_dir)
+        if not all(self._account.client(self.settings)):
+            raise NotSignedIn("Google is not set up yet: add the account again on the Accounts page.")
+        found = tokens.load(self.settings.data_dir, self._account.token_file)
         if found is None:
-            raise NotSignedIn(f"Google is not signed in yet: run {sign_in_command()}")
+            raise NotSignedIn(f"Google is not signed in yet: run {sign_in_command(self._name)}")
+        if (
+            found.client_id and found.client_id != self._account.client(self.settings)[0]
+        ):  # never another account's sign-in
+            raise NotSignedIn(f"Sign in to Google again: run {sign_in_command(self._name)}")
         return found
 
     async def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
@@ -138,7 +167,7 @@ class Google:
         token = await self._access_token(stale=token)
         response = await self._send(method, url, token, **kwargs)
         if response.status_code == 401:
-            raise SignInFailed(f"Google sign-in failed. To sign in again, run {sign_in_command()}")
+            raise SignInFailed(f"Google sign-in failed. To sign in again, run {sign_in_command(self._name)}")
         return response
 
     async def get_json(self, url: str, **kwargs: Any) -> dict[str, Any]:
@@ -170,17 +199,18 @@ class Google:
             access_token=body["access_token"],
             refresh_token=body.get("refresh_token") or current.refresh_token,
             expires_at=tokens.expiry(self.clock.utcnow(), body["expires_in"]),
+            client_id=self._account.client(self.settings)[0],
+            email=current.email,
         )
         try:
-            tokens.save(self.settings.data_dir, new)
+            tokens.save(self.settings.data_dir, new, self._account.token_file)
         except OSError as exc:
             raise SignInFailed("I couldn't save the Google sign-in.") from exc
         return new
 
     async def token_request(self, **form: str) -> dict[str, Any]:
         """The token endpoint. The reply is checked to hold `access_token` and `expires_in`."""
-        form["client_id"] = self.settings.secret("JARVIS_GOOGLE_CLIENT_ID") or ""
-        form["client_secret"] = self.settings.secret("JARVIS_GOOGLE_CLIENT_SECRET") or ""
+        form["client_id"], form["client_secret"] = self._account.client(self.settings)
         response = await send(self.http, "POST", google_url(self.settings, TOKEN_URL), data=form)
         if response.status_code >= 500:
             raise Refused(response.status_code)
@@ -188,9 +218,10 @@ class Google:
         if response.status_code != 200:
             error = body.get("error")
             if error == "invalid_grant":
-                raise NotSignedIn(f"Sign in to Google again: run {sign_in_command()}")
+                raise NotSignedIn(f"Sign in to Google again: run {sign_in_command(self._name)}")
             if error == "invalid_client":
-                raise SignInFailed("Google sign-in failed: check the Google client ID and secret in .env.")
+                where = " in .env" if self._account.slot == "env" else " on the Accounts page"
+                raise SignInFailed(f"Google sign-in failed: check the Google client ID and secret{where}.")
             raise SignInFailed(f"Google sign-in failed (error {response.status_code}).")
         if not isinstance(body.get("access_token"), str) or not body["access_token"]:
             raise BadAnswer(BAD_ANSWER)

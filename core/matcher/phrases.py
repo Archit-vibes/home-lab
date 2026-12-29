@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from core.text import words
 
-PLACEHOLDERS = ("text", "name", "event", "day", "time", "minutes", "hours")
+PLACEHOLDERS = ("text", "name", "event", "day", "time", "account", "number")
 _PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 
 
