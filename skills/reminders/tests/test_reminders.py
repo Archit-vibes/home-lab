@@ -32,6 +32,17 @@ def connect(client: TestClient) -> Any:
     return client.websocket_connect("/api/notices/ws", headers=HEADERS)
 
 
+def unlock(client: TestClient) -> str:
+    """Unlock as a browser does, keeping both cookies. Gives the long-lived one."""
+    client.cookies.clear()
+    response = client.post("/api/auth/pin", json={"pin": PIN})
+    session, key = response.cookies[COOKIE], response.cookies[notice_keys.COOKIE]
+    client.cookies.clear()  # set again with no domain, so that the socket's test address gets them too
+    client.cookies.set(COOKIE, session)
+    client.cookies.set(notice_keys.COOKIE, key)
+    return str(key)
+
+
 def events(google: MockGoogle) -> list[dict[str, Any]]:
     return list(google.state.events["primary"].values())
 
@@ -105,6 +116,7 @@ def test_due_once_to_open_pages_and_missed_ones_after_a_restart(tmp_path: Path) 
     with running(tmp_path, clock) as client:
         with connect(client) as socket:
             assert socket.receive_json()["text"] == "Reminder from today at 5:03 PM: water plants"
+            nothing_more(socket)
         with connect(client) as socket:
             nothing_more(socket)
 
@@ -114,10 +126,11 @@ def test_a_waiting_question_survives_a_due_notice(tmp_path: Path) -> None:
     with running(tmp_path, clock) as client:
         add(client, "remind me to sit in 1 minute")
         with client.websocket_connect("/api/ws", headers=HEADERS) as main, connect(client) as notices:
+            clock.advance(59)
             main.send_json({"type": "text", "id": "c1", "text": CALL})
             asked = main.receive_json()
             assert asked["status"] == "confirm"
-            clock.advance(60)
+            clock.advance(1)  # the reminder falls due while the question waits
             while notices.receive_json()["type"] == "ping":
                 pass
             main.send_json({"type": "confirm", "id": "c2", "confirm_id": asked["confirm"]["id"], "answer": "yes"})
@@ -131,7 +144,7 @@ def test_the_locked_key_receives_due_notices_and_nothing_else(tmp_path: Path) ->
     with running(tmp_path, clock) as client:
         add(client)
         add(client, "remind me to old news in 1 minute")
-        key = client.cookies[notice_keys.COOKIE]
+        key = unlock(client)
         client.post("/api/auth/lock")
         client.cookies.clear()
         clock.advance(3600)  # the second is long past: not for a locked page
@@ -153,14 +166,17 @@ def test_the_locked_key_receives_due_notices_and_nothing_else(tmp_path: Path) ->
 @pytest.mark.parametrize("case", ["never unlocked", "switched off", "PIN changed"])
 def test_who_gets_nothing_on_a_locked_page(tmp_path: Path, case: str) -> None:
     with local_client(create_app(settings_for(tmp_path), clock=FakeClock())) as client:
+        key = unlock(client)
+        with connect(client):  # accepted while unlocked
+            pass
         if case == "switched off":
             assert client.put("/api/notices/locked", json={"on": False}).json() == {"on": False}
         if case == "PIN changed":
             pin.store(client.app.state.settings.data_dir, PIN, 6)  # type: ignore[attr-defined]
-        if case == "never unlocked":
-            client.cookies.clear()
-        else:
-            client.post("/api/auth/lock")
+        client.post("/api/auth/lock")
+        client.cookies.clear()
+        if case != "never unlocked":
+            client.cookies.set(notice_keys.COOKIE, key)
         with connect(client) as socket, pytest.raises(WebSocketDisconnect) as closed:
             socket.receive_json()
         assert closed.value.code == 4401
