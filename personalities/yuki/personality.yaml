@@ -9,6 +9,11 @@ greetings:
   - "You called? Here I am."
 filler:
   - "Let me check."
+  - "One second."
+  - "Hmm, let me see."
+  - "Okay, just a moment."
+  - "On it!"
+  - "Give me a second."
 replies:
   how are you:
     - "Great! Even better now that you asked."
