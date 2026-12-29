@@ -1,0 +1,35 @@
+name: reminders
+actions:
+  add_at:
+    params: [text, time]
+    phrases: ["remind me to {text} at {time}"]
+    close_match: true
+    confirm: true
+    private: true
+  add_on:
+    params: [text, day, time]
+    phrases: ["remind me to {text} on {day} at {time}"]
+    close_match: true
+    confirm: true
+    private: true
+  add_in_minutes:
+    params: [text, number]
+    phrases: ["remind me to {text} in {number} minutes", "remind me to {text} in {number} minute"]
+    close_match: true
+    confirm: true
+    private: true
+  add_in_hours:
+    params: [text, number]
+    phrases: ["remind me to {text} in {number} hours", "remind me to {text} in {number} hour"]
+    close_match: true
+    confirm: true
+    private: true
+  coming:
+    phrases: ["what are my reminders"]
+    close_match: true
+    private: true
+  cancel_last:
+    phrases: ["cancel my last reminder"]
+    close_match: true
+    confirm: true
+    private: true

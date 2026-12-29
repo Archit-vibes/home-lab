@@ -59,6 +59,7 @@ def store(data_dir: Path, pin: str, min_digits: int) -> None:
                 (PIN_KEY, hashed),
             )
             db.execute("DELETE FROM sessions")
+            db.execute("DELETE FROM settings WHERE key LIKE 'notice\\_key:%' ESCAPE '\\'")  # core/auth/notice_keys.py
             db.execute("DELETE FROM settings WHERE key IN ('pin_failed', 'pin_locked_until')")
 
 

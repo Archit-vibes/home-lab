@@ -553,6 +553,19 @@ or passes `timeout_s` runs nothing ("Sorry, I only listen to Archit."); with no 
 An empty or silent clip asks for a repeat. `clip` passes the duration of detected
 speech as `speech_seconds` and calls `short_reply` before acting on a failed check. No transcript of a rejected clip is kept or sent.
 
+**Due notices (D-078, D-080), `core/notices.py`:** a second socket, `/api/notices/ws`, on which the page sends
+nothing, so it cannot touch a question. Exempt from the session check (the origin is still checked): it serves a
+session, or else the `jarvis_notice` cookie while locked pages are on; otherwise it closes 4401. The cookie is set at
+every unlock (HttpOnly, SameSite=Strict, Path=/api, one year, stored hashed in `settings`, removed by `set_pin`) and no
+route reads it. Server frames: `{"type":"notice","id":…,"text":…}`, then for each sentence
+`{"type":"audio","id":…,"mime":"audio/wav"}` and a binary frame, then `notice.end`; `ping` every 25 s. A locked
+connection gets only what fell due within the last minute; an unlocked one also what no page had in the last 24 hours.
+A skill takes part with `notices(ctx) -> list[Notice]` (the due ones) and `noticed(ctx, id)`.
+`GET|PUT /api/notices/locked` (session) is the switch `{"on":true}`. Placeholder `{number}` is a string the skill reads.
+
+The `reminders` skill: `GET /api/skills/reminders/items` gives the coming ones
+`{"items":[{"id":1,"text":"…","due_at":"…Z"}]}`; `DELETE …/items/{id}` answers `{"message":"…"}`, 404 once due.
+
 ## 9. Model interfaces
 R-059 R-077 R-078 R-087 R-088 R-089 R-149 R-161 R-184 R-193
 

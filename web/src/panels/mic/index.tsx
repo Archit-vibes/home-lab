@@ -9,7 +9,7 @@ import { createMic } from "./mic";
 import { MicView } from "./MicView";
 import "./mic.css";
 
-const mic = createMic({
+export const mic = createMic({
   socket,
   conversation,
   record,

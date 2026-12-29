@@ -26,6 +26,7 @@ EXEMPT = frozenset(
         # A redirect back from another site, which a SameSite=Strict cookie never follows. The route acts only on a
         # single-use state that an unlocked session made (D-079).
         ("GET", "/api/skills/google/callback"),
+        ("WEBSOCKET", "/api/notices/ws"),  # checks for itself who may get what (D-080)
     }
 )
 # What a request without a session may send. Only a face photo is larger, and those are counted apart, so that

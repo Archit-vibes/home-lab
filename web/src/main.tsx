@@ -5,6 +5,7 @@ import { socket } from "./api/socket";
 import { App } from "./App";
 import { player } from "./audio/speaker";
 import { briefOnUnlock, post } from "./briefing";
+import { connectNotices } from "./noticesPage";
 import { conversation } from "./panels/command/shared";
 import "./styles.css";
 
@@ -17,3 +18,4 @@ createRoot(root).render(
 );
 briefOnUnlock({ lock, post, show: conversation.announce, mark: player.mark, say: player.say });
 socket.connect();
+connectNotices();
