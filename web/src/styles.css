@@ -24,6 +24,16 @@ nav a {
   font: inherit;
 }
 
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+h1 {
+  margin: 0.5rem 0;
+}
+
 nav {
   flex-wrap: wrap;
 }
@@ -76,4 +86,19 @@ ul {
 
 .said {
   font-weight: bold;
+}
+
+/* Big enough to tap. */
+input[type="checkbox"] {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
+  vertical-align: middle;
+}
+
+section a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
 }

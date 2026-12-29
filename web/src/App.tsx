@@ -43,12 +43,14 @@ export function AppView({
   const open = menu.find((view) => view.id === current);
   return (
     <main>
-      <h1>Jarvis</h1>
-      {onLock && (
-        <button type="button" onClick={onLock}>
-          Lock
-        </button>
-      )}
+      <header>
+        <h1>Jarvis</h1>
+        {onLock && (
+          <button type="button" onClick={onLock}>
+            Lock
+          </button>
+        )}
+      </header>
       {warning}
       {menu.length > 0 && (
         <nav>

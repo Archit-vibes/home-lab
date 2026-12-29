@@ -166,6 +166,8 @@ class Site:
         try:
             process.wait(STOP_SECONDS)
         except subprocess.TimeoutExpired:
+            if sys.platform == "win32":  # the launcher's child holds the pipe, and closing it would wait forever
+                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False)
             process.kill()
             process.wait()
             raise AssertionError(f"the server did not stop within {STOP_SECONDS} s") from None

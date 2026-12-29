@@ -8,7 +8,7 @@ const unlock = { id: "unlock", title: "Unlock", order: 2, component: () => <p>en
 
 describe("AppView", () => {
   it("shows the title with no panels or screens", () => {
-    expect(renderToStaticMarkup(<AppView items={[]} views={[]} />)).toBe("<main><h1>Jarvis</h1></main>");
+    expect(renderToStaticMarkup(<AppView items={[]} views={[]} />)).toBe("<main><header><h1>Jarvis</h1></header></main>");
   });
 
   it("stacks the panels under a menu of the screens, without unlock", () => {

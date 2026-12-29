@@ -14,7 +14,7 @@ export function RemindersView({ items, locked, message, onCancel, onLocked }: Re
     <>
       {message && <p role="status">{message}</p>}
       {items === null ? (
-        <p>Loading...</p>
+        !message && <p>Loading...</p>
       ) : items.length === 0 ? (
         <p>No reminders coming.</p>
       ) : (

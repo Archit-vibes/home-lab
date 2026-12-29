@@ -50,7 +50,7 @@ export function AccountsView(props: AccountsViewProps) {
           <code>{COMMAND}</code>
         </p>
       )}
-      {accounts === null && <p>Loading...</p>}
+      {accounts === null && !message && <p>Loading...</p>}
       {accounts?.length === 0 && <p>No accounts yet.</p>}
       <ul>
         {accounts?.map((account) => (
