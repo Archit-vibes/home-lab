@@ -157,7 +157,7 @@ events:                           # default []
   - {name: tick, every_seconds: 30}     # or {name: brief, cron: "0 8 * * *"} (config time zone); private: false
 ```
 
-Placeholders and the Python type passed: `text`, `name`, `event` are `str`; `day` is `datetime.date`; `time` is
+Placeholders and the Python type passed: `text`, `name`, `event`, `account`, `number` are `str`; `day` is `datetime.date`; `time` is
 `datetime.time`. A phrase needs at least one fixed word, and two placeholders need a fixed word between them.
 
 ```python
@@ -203,6 +203,9 @@ def check_config(config: Mapping[str, Any]) -> str | None              # optiona
   origin checks always apply. Handlers get the context with `ctx: Context = Depends(skill_context)` from
   `core.skills.api`. Errors are `SkillError` (400).
 - Modules are imported as `jarvis_skills.<name>.<module>` from `settings.skills_dir`, so tests can point it elsewhere.
+
+`google` has no actions, only the account routes. Calendar also has `today_on` `tomorrow_on` `add_on` `add_to`, mail
+`unread_from` `unread_all` (D-077).
 
 Starter skills and actions: `notes` (`add` `read_latest` `read_recent`), `clock` (`time` `date`), `calendar` (`today`
 `tomorrow` `add`, all private, `add` confirms), `mail` (`unread`, private), `smarthome` (`turn_on` `turn_off` `status`),
@@ -309,6 +312,10 @@ Input with words that no fixed word or placeholder takes is never a `Match`. All
 words exact beats any fuzzy score; then more fixed words wins. `Match` needs score >= `cutoff` and, unless it is exact, a
 lead of `margin` over the best other action or arguments; otherwise `Suggestion` if >= `suggest_cutoff`, else None.
 
+**Accounts and "all" (D-077).** A phrase with `{account}`, and a phrase holding the word `all` when the input lacks it,
+counts only when its fixed words are exact: it is never suggested, never run on a close match and never stands in the
+way of another command. A reading whose day or time cannot be read does not contest one that can.
+
 **Close match (D-075).** Where that would be a `Suggestion`, the closest command is a `Match` when its action has
 `close_match: true`, its score is >= `run_cutoff` and leads every other action by `run_lead`. A phrase with placeholders
 also needs `confirm: true` (it asks first) and every fixed word of three letters or fewer heard. Without the flag the
@@ -377,7 +384,8 @@ All under `/api`; JSON in and out unless stated. Everything else under `/` serve
 - `Host` must be the host of an allowed origin, `127.0.0.1` or `localhost`; else 403.
 - Methods other than GET and HEAD, and the WebSocket handshake, need an `Origin` in `site_origins`; else 403 `bad_origin`.
 - Every `/api` path needs a session except the **exempt** list: `GET /api/health`, `GET /api/auth/status`,
-  `POST /api/auth/face`, `POST /api/auth/pin` (all but health are unlock routes). Static files are exempt. No session:
+  `POST /api/auth/face`, `POST /api/auth/pin` (all but health are unlock routes) and `GET /api/skills/google/callback`
+  (Google's redirect, below). Static files are exempt. No session:
   401 `locked`.
 - Bodies over their limit: 413, counted while streaming, also without `Content-Length`, before parsing. The limit is `clip_bytes` for `audio/*`, `image_bytes` for `image/*`, else 64 KiB.
   Text over `text_chars` is also 413; text with a lone surrogate is 400 `bad_request`.
@@ -461,6 +469,19 @@ nothing), called at start, for the backup job.
 
 Notes routes (skill router): `GET /api/skills/notes/items` returns
 `{"items":[{"id":1,"text":"…","created_at":"…Z"}]}`, all notes, newest first; the web screen `notes` lists them (R-026).
+
+Google account routes (skill router `google`, D-079), under `/api/skills/google`. No answer ever holds a client id, a
+secret, a token or an address. An item is `{"id","name","also":[],"default","signed_in","from_env"}`; `id` is a random
+slot, or `env` for the account whose client is in `.env`.
+
+| Route | Request | 200 response |
+| --- | --- | --- |
+| `GET /accounts` | | `{"items":[item]}`, the default first |
+| `POST /accounts` | `{"name","also":[],"client_id","client_secret"}` | item; 400 a name in use, a command word, a day, a personality name, or a client id already used |
+| `PATCH /accounts/{id}` | `{"name"?,"also"?,"default"?:true}` | item |
+| `DELETE /accounts/{id}` | | `{"removed":true}`: Jarvis's sign-in and client only; `env` stays listed |
+| `POST /accounts/{id}/signin` | page open at `http://127.0.0.1` or `localhost` | `{"url"}` at Google |
+| `GET /callback` | `?state=…&code=…`, **no session** | an HTML page. The state comes from an unlocked session, works once, for 10 minutes, with PKCE |
 
 Smart home routes (skill router): `GET /api/skills/smarthome/devices` returns
 `{"items":[{"id":1,"name":"desk light","entity_id":"light.x","state":"on|off|offline"}]}`; `GET …/entities` returns
@@ -619,8 +640,14 @@ R-112 R-113 R-114 R-115 R-120 R-123 R-129 R-130 R-131 R-133 R-136 R-204 R-205
 
 **Google** (REST through `ctx.http`, no client library). Scopes exactly
 `https://www.googleapis.com/auth/calendar.events` and `…/gmail.metadata`. Sign-in:
-`python -m integrations.google.signin` (desktop client, loopback redirect on `127.0.0.1:8765`, PKCE). Token file
-`<data_dir>/google_token.json`, mode 0600, never in backups. `invalid_grant` gives "Sign in to Google again: run …". An
+the Accounts page, or `python -m integrations.google.signin [name]` (desktop client, loopback redirect on
+`127.0.0.1:8765`, PKCE). Both refuse a Google account already signed in under another name, or another one than the name
+had. Files, mode 0600, never in backups: `<data_dir>/google_token.json` and `google_token_<id>.json`,
+`google_client_<id>.json`. Names are in the table `google_accounts(slot, name, also, is_default)`.
+
+**Accounts for a skill** (`integrations/google/accounts.py`): `await load(ctx.db, ctx.settings)` gives them, the default
+first, or none; `find(found, said)` the one meant by a spoken name, or None; `Google(ctx.http, ctx.settings, ctx.clock,
+account)` acts for it. `Google(...)` with no account is the default one. `invalid_grant` gives "Sign in to Google again: run …". An
 expired access token is refreshed and the call retried once; `invalid_client`, or a 401 from Home Assistant, says sign-in
 failed. In the container: `docker compose run --rm -p 127.0.0.1:8765:8765 jarvis python -m integrations.google.signin`;
 the listener binds `0.0.0.0` inside the container and only there.
@@ -756,7 +783,7 @@ now, editor 20, history 25, devices 30, setup 60 (screens).
   error or `rejected` puts Yes and No back. Playback stops when a new input is sent.
 
 ### Google (section 11)
-- `skill.yaml` of calendar and mail require `JARVIS_GOOGLE_CLIENT_ID` and `JARVIS_GOOGLE_CLIENT_SECRET`. No token file:
+- Calendar and mail require nothing in `.env`. With no account: "Google is not set up yet: …". No token file:
   "Google is not signed in yet: run …".
 - The mock is `tests/fakes/`, Python standard library only, so that `compose.test.yaml` can run it in a plain
   `python:3.13.18-slim-trixie` container. The test set-up signs in without a browser against the mock only.

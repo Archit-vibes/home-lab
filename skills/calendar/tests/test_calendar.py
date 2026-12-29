@@ -302,9 +302,7 @@ def test_not_signed_in(tmp_path: Path, command: str) -> None:
 
 def test_without_client_credentials_the_skill_is_not_set_up(tmp_path: Path) -> None:
     with google_app(tmp_path, env={}) as (client, _):
-        assert say(client, TODAY)["reply"] == (
-            "calendar is not set up yet: JARVIS_GOOGLE_CLIENT_ID, JARVIS_GOOGLE_CLIENT_SECRET missing."
-        )
+        assert say(client, TODAY)["reply"] == ("Google is not set up yet: add an account on the Accounts page.")
 
 
 @pytest.mark.parametrize("section", [{"calendar_id": ""}, {"event_minutes": 0}, {"event_minutes": True}])

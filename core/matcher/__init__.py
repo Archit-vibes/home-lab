@@ -179,6 +179,7 @@ class Matcher:
                 pair[0].fixed_count if pair[0].exact else 0,
                 pair[0].score,
                 pair[0].fixed_count,
+                pair[0].error is None,
             ),
             reverse=True,
         )
@@ -216,7 +217,7 @@ class Matcher:
         top, winner = ranked[0]
         for other, command in ranked[1:]:
             same = (command.skill, command.action, other.args) == (winner.skill, winner.action, top.args)
-            if same or not other.eligible:
+            if same or not other.eligible or (other.error and not top.error):  # a reading that works wins
                 continue
             if top.exact:
                 if other.exact and other.fixed_count == top.fixed_count:
